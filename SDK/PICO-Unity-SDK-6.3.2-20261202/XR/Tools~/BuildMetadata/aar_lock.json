@@ -1,0 +1,80 @@
+{
+  "sdk_source_commit": "b04f19c85051eedb9e719ff2c0cb0628ddb628cb",
+  "region": "TTP(US)",
+  "artifacts": [
+    {
+      "coordinate": "com.pico.xr:pxr-platform",
+      "version": "6.3.4-rc.1"
+    },
+    {
+      "coordinate": "com.pico.xr:stage-platform",
+      "version": "6.3.4-rc.1"
+    },
+    {
+      "coordinate": "com.pico.xr:camera-rendering-plugin",
+      "version": "0.0.2-rc.1"
+    },
+    {
+      "coordinate": "com.pico.xr:tob-api",
+      "version": "0.0.1-alpha.8"
+    },
+    {
+      "coordinate": "com.pvr.tobservice:tobservicelib",
+      "version": "0.6.0"
+    },
+    {
+      "coordinate": "com.pico.media:capturelib",
+      "version": "1.0.3-alpha.0"
+    },
+    {
+      "coordinate": "com.pico.xr:spatialadapter-backend",
+      "version": "0.1.0-rc.4"
+    },
+    {
+      "coordinate": "com.pico.pxr.platform:loader",
+      "version": "0.0.1-alpha.7-backward"
+    }
+  ],
+  "binaries": [
+    {
+      "path": "XR/Enterprise/android/CameraRenderingPlugin.aar",
+      "sha256": "e1068343f7bc7231ffafdc6780477c43e2b2fe8604529ecb75dcbe7cad67c8d1"
+    },
+    {
+      "path": "XR/Enterprise/android/capturelib-release.aar",
+      "sha256": "006c4a09963629bbe8a12232f951748d3028522b0acfb61236ef898fba2d5937"
+    },
+    {
+      "path": "XR/Enterprise/android/gson-2.10.1.jar",
+      "sha256": "4241c14a7727c34feea6507ec801318a3d4a90f070e4525681079fb94ee4c593"
+    },
+    {
+      "path": "XR/Enterprise/android/tob_api-release.aar",
+      "sha256": "eccce5db45d42311739b797541d1d2102d80e80a699cf62841dc66f6212d6b38"
+    },
+    {
+      "path": "XR/Enterprise/android/tobservicelib-release.aar",
+      "sha256": "b3ca7d0485814a6e58b218078d2e7d499d8acdb14487fe6e6aff28a67fc05c97"
+    },
+    {
+      "path": "XR/Platform/Plugins/Android64/platformloader.aar",
+      "sha256": "3d398cf4cf3c1a4718c0b0e7fcb01773ccc91f885819f4de658a27e359f41351"
+    },
+    {
+      "path": "XR/Runtime/Android/LoaderForUnitySDK.aar",
+      "sha256": "163ce250ba005d236e12ea199d3338bb55332aecca7d8e3df5ba1e36955c5003"
+    },
+    {
+      "path": "XR/Runtime/Android/PxrPlatform.aar",
+      "sha256": "c7c259edfa1218d62651e06f23b081b506f64168d0bba553e9a066d73d271946"
+    },
+    {
+      "path": "XR/Spatial/Android/StagePlatform.aar",
+      "sha256": "4660a9eaf9d60fb0140af4068a2b203eca13102f2fc953257e3e3a6be9f46b52"
+    },
+    {
+      "path": "SpatialAdapter/Plugins/Android/SpatialAdapterBackend.aar",
+      "sha256": "334c425683e95a22e7dce3c8ff1dac29f7b7680311c913042e53182873597cb9"
+    }
+  ]
+}

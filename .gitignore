@@ -1,0 +1,43 @@
+# Unity generated directories
+/TaoistXR_Project/[Ll]ibrary/
+/TaoistXR_Project/[Tt]emp/
+/TaoistXR_Project/[Oo]bj/
+/TaoistXR_Project/[Bb]uild/
+/TaoistXR_Project/[Bb]uilds/
+/TaoistXR_Project/[Ll]ogs/
+/TaoistXR_Project/[Uu]ser[Ss]ettings/
+/TaoistXR_Project/[Mm]emory[Cc]aptures/
+/TaoistXR_Project/[Rr]ecordings/
+
+# Unity generated project/IDE files (root & Unity project root)
+/TaoistXR_Project/*.csproj
+/TaoistXR_Project/*.unityproj
+/TaoistXR_Project/*.sln
+/TaoistXR_Project/*.suo
+/TaoistXR_Project/*.user
+/TaoistXR_Project/*.userprefs
+/TaoistXR_Project/*.pidb
+/TaoistXR_Project/*.booproj
+/TaoistXR_Project/*.svd
+/TaoistXR_Project/*.opendb
+/TaoistXR_Project/*.VC.db
+/TaoistXR_Project/.vs/
+/TaoistXR_Project/.idea/
+/TaoistXR_Project/ExportedObj/
+/TaoistXR_Project/.consulo/
+
+# Crash & temp files
+*.tmp
+*.stackdump
+sysinfo.txt
+crashlytics-build.properties
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+Desktop.ini
