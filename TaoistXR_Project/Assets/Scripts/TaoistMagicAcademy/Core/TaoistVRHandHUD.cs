@@ -1,23 +1,22 @@
 using System;
 using System.Collections.Generic;
+using TaoistMagicAcademy.Intro;
+using TaoistMagicAcademy.Level2;
+using TaoistMagicAcademy.Level3;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
-using UnityEngine.XR.Hands;
-using UnityEngine.XR.Management;
+using UnityEngine.XR;
 
 namespace TaoistMagicAcademy.Core
 {
-    /// <summary>
-    /// v3 VR 纯裸手可视化 + 视线准星 + 免手柄可戳控浮动控制面板：
-    /// 1. 26 关节裸手可视化：左手翠绿 / 右手青金，捏合时拇指与食指尖高亮金白，剑指时食指与中指高亮青金；离线回放自动隐藏。
-    /// 2. 轻微中央视线准星：距眼前 2m 的细腻光环，方便魔咒课隔空锁物与防御课天雷锁敌。
-    /// 3. 3D 裸手直戳浮动面板（零 EventSystem / XRUIInputModule 依赖，直接用食指尖局部空间距离判定悬停与按压）：
-    ///    支持 4 大场景一键切换、当前关卡核心动作快捷触发、重置/盖章与一键折叠为左下角微光球（不遮挡录屏）。
-    /// </summary>
+    // The four story scenes always render tracked hands. The original scene toggle
+    // remains available for standalone tools. Debug controls exist only in the editor.
+    [DefaultExecutionOrder(110)]
     public class TaoistVRHandHUD : MonoBehaviour
     {
+#if UNITY_EDITOR
         private sealed class PokeButtonItem
         {
             public GameObject Root;
@@ -36,20 +35,33 @@ namespace TaoistMagicAcademy.Core
             public Vector3 BaseLocalPos;
         }
 
+#endif
         [Header("核心引用")]
         [SerializeField] private ShotTriggerBus triggerBus;
         [SerializeField] private TaoistHandPoseDetector handDetector;
+#if UNITY_EDITOR
         [SerializeField] private PoseRecorder poseRecorder;
         [SerializeField] private Transform xrOriginTransform;
+        [SerializeField] private bool showControlPanel;
+#endif
         [SerializeField] private Transform headCamera;
 
         [Header("显示开关")]
-        [SerializeField] private bool showHandVisuals = true;
+        [SerializeField] private bool showHandVisuals;
         [SerializeField] private bool showGazeReticle = true;
-        [SerializeField] private bool showControlPanel = true;
-        [Tooltip("PoseReplayer 离线 4K 重渲染期间自动隐藏全部手势球、准星与面板")]
+        [Tooltip("离线回放时隐藏虚拟手及准星")]
         [SerializeField] private bool hideDuringReplay = true;
 
+        private SilkHand left, right;
+        private HandMagic magic;
+        private GameObject hands;
+        private HallStoryDirector _hallStory;
+        private DefenseDuelStoryDirector _duelStory;
+        private FlyingSwordSplineRig _flightRig;
+        private SGradeReportCard _reportCard;
+        private float filmOpacity = 1f;
+        private float leftGate, rightGate;
+#if UNITY_EDITOR
         [Header("裸手戳控判定参数（米 / 秒）")]
         [SerializeField] private float pokeTriggerDistance = 0.036f;
         [SerializeField] private float pokeHoverDistance = 0.085f;
@@ -59,24 +71,7 @@ namespace TaoistMagicAcademy.Core
         [SerializeField] private Vector3 panelCameraOffset = new Vector3(-0.26f, -0.20f, 0.52f);
         [SerializeField] private Vector3 reopenOrbOffset = new Vector3(-0.34f, -0.34f, 0.42f);
 
-        private XRHandSubsystem _handSubsystem;
-        private int _jointCount;
-        private Transform _handVisualRoot;
-        private Transform[] _leftJoints;
-        private Transform[] _rightJoints;
-        private Renderer[] _leftRenderers;
-        private Renderer[] _rightRenderers;
-
-        private Material _matLeftBase;
-        private Material _matRightBase;
-        private Material _matPinchGlow;
-        private Material _matSwordGlow;
-        private Material _matReticleIdle;
-        private Material _matReticlePinch;
         private readonly List<Material> _ownedMaterials = new List<Material>();
-
-        private Transform _reticleRoot;
-        private Renderer[] _reticleRenderers;
 
         private Transform _panelRoot;
         private Transform _reopenOrbRoot;
@@ -102,402 +97,285 @@ namespace TaoistMagicAcademy.Core
         private string _sceneGuideLine;
         private string _transientToast;
         private float _transientToastTimer;
-        private bool _isQuittingOrDisabled;
-
-        private static readonly int IndexThumbTip = XRHandJointID.ThumbTip.ToIndex();
-        private static readonly int IndexIndexTip = XRHandJointID.IndexTip.ToIndex();
-        private static readonly int IndexMiddleTip = XRHandJointID.MiddleTip.ToIndex();
-        private static readonly int IndexIndexDistal = XRHandJointID.IndexDistal.ToIndex();
-        private static readonly int IndexMiddleDistal = XRHandJointID.MiddleDistal.ToIndex();
-        private static readonly int IndexRingTip = XRHandJointID.RingTip.ToIndex();
-        private static readonly int IndexLittleTip = XRHandJointID.LittleTip.ToIndex();
-        private static readonly int IndexPalm = XRHandJointID.Palm.ToIndex();
-
-        private void OnEnable()
+#endif
+        private void Start()
         {
-            _isQuittingOrDisabled = false;
+            if (!headCamera && Camera.main) headCamera = Camera.main.transform;
+            if (!triggerBus) triggerBus = FindAnyObjectByType<ShotTriggerBus>();
+            if (!handDetector) handDetector = FindAnyObjectByType<TaoistHandPoseDetector>();
+            if (!headCamera || !handDetector) return;
+            var skin = Resources.Load<Shader>("StoryProps/SilkHand");
+            var dust = Resources.Load<Shader>("StoryProps/HandMagic");
+            if (!skin || !skin.isSupported || !dust || !dust.isSupported)
+            {
+                Debug.LogError("Missing or unsupported tracked hand shaders.", this);
+                return;
+            }
+            // The skinned hand joints and magic effects use world poses. Parenting under the
+            // camera or the moving XR Origin would apply its transform twice.
+            hands = new GameObject("Tracked Hands");
+            left = new SilkHand(hands.transform, skin, false);
+            right = new SilkHand(hands.transform, skin, true);
+            magic = new HandMagic(hands.transform, dust);
         }
 
         private void OnDisable()
         {
-            _isQuittingOrDisabled = true;
-            _handSubsystem = null;
+            if (hands) hands.SetActive(false);
         }
 
-        private void OnApplicationQuit()
+        private void OnDestroy()
         {
-            _isQuittingOrDisabled = true;
-            _handSubsystem = null;
+            left?.Dispose();
+            right?.Dispose();
+            magic?.Dispose();
+            if (hands) Destroy(hands);
+#if UNITY_EDITOR
+            foreach (var mat in _ownedMaterials) if (mat) Destroy(mat);
+            if (_clickClip) Destroy(_clickClip);
+#endif
         }
 
-        private void Start()
+        private void LateUpdate()
         {
-            if (headCamera == null && Camera.main != null)
+            if (!hands) return;
+            var flow = StoryFlow.Active;
+            var story = StoryPlayback.Active;
+            if (!_hallStory && flow && flow.Chapter == 0) flow.TryGetComponent(out _hallStory);
+            if (!_duelStory && flow && flow.Chapter == 2) _duelStory = FindAnyObjectByType<DefenseDuelStoryDirector>();
+            if (!_flightRig && flow && flow.Chapter == 3) _flightRig = FindAnyObjectByType<FlyingSwordSplineRig>();
+            if (!_reportCard && flow) _reportCard = FindAnyObjectByType<SGradeReportCard>();
+            bool visible = headCamera && handDetector && (showHandVisuals || flow) &&
+                !(hideDuringReplay && triggerBus && triggerBus.IsReplayMode) &&
+                !(flow && (flow.Finished || (flow.ReturningToReality && story && story.ReleaseProgress >= .96f)));
+            if (hands.activeSelf != visible) hands.SetActive(visible);
+#if UNITY_EDITOR
+            if ((!flow || !flow.ReturningToReality) && showControlPanel) UpdateControlPanel();
+            else
             {
-                headCamera = Camera.main.transform;
+                if (_panelRoot && _panelRoot.gameObject.activeSelf) _panelRoot.gameObject.SetActive(false);
+                if (_reopenOrbRoot && _reopenOrbRoot.gameObject.activeSelf) _reopenOrbRoot.gameObject.SetActive(false);
             }
-            if (triggerBus == null)
+#endif
+            if (!visible)
             {
-                triggerBus = FindFirstObjectByType<ShotTriggerBus>();
-            }
-            if (handDetector == null)
-            {
-                handDetector = FindFirstObjectByType<TaoistHandPoseDetector>();
-            }
-            if (poseRecorder == null)
-            {
-                poseRecorder = FindFirstObjectByType<PoseRecorder>();
+                leftGate = rightGate = 0f;
+                return;
             }
 
+            // Avoid doubling the first-person hands filmed in C03 and C04. During the
+            // interactive C03 hold only the lower photographed area fades the real mesh.
+            bool c03 = story && story.Visible && story.ShotId == "C03";
+            bool filmed = story && story.Visible && story.IsPlaying &&
+                (c03 || story.ShotId == "C04_C07");
+            float dt = Time.unscaledDeltaTime > 0f ? Mathf.Min(Time.unscaledDeltaTime, .08f) : .016f;
+            filmOpacity = Mathf.MoveTowards(filmOpacity, filmed ? 0f : 1f, dt * 8f);
+
+            // Per-hand interaction-window visibility gating (shared identically by Editor Preview & PICO XR):
+            // Hide hands cleanly during cutscenes, NPC dialogue, look-around, squats, and report-card views.
+            // Smoothly fade in ONLY the participating hand(s) during active interactive windows (~0.20s in, ~0.30s out).
+            ResolveInteractionHands(flow, story, out bool wantLeft, out bool wantRight);
+            leftGate  = Mathf.MoveTowards(leftGate,  wantLeft  ? 1f : 0f, dt * (wantLeft  ? 5.2f : 3.4f));
+            rightGate = Mathf.MoveTowards(rightGate, wantRight ? 1f : 0f, dt * (wantRight ? 5.2f : 3.4f));
+
+            float baseOpacity = filmOpacity;
+            if (story && flow && flow.ReturningToReality)
+                baseOpacity *= 1 - Mathf.SmoothStep(0,1,Mathf.InverseLerp(.06f,.94f,story.ReleaseProgress));
+            float Avoid(HandSample sample, float gate)
+            {
+                float alpha = baseOpacity * Mathf.SmoothStep(0f, 1f, gate);
+                if (alpha <= .002f || !c03 || !sample.Tracked) return alpha;
+                Vector3 d = (sample[UnityEngine.XR.Hands.XRHandJointID.Palm].position - headCamera.position).normalized;
+                float overlap = Mathf.InverseLerp(-.22f,-.39f,d.y) * Mathf.InverseLerp(.15f,.44f,d.z);
+                return alpha * (1-overlap);
+            }
+            float leftAlpha = Avoid(handDetector.Left, leftGate);
+            float rightAlpha = Avoid(handDetector.Right, rightGate);
+            left.Render(handDetector.Left, headCamera, leftAlpha);
+            right.Render(handDetector.Right, headCamera, rightAlpha);
+
+            bool gaze = showGazeReticle && !KeyboardPreview &&
+                !(_hallStory && _hallStory.InArrival) && (!flow || (!flow.ReturningToReality &&
+                 !flow.AwaitingChoice && flow.Chapter < 2)) &&
+                (!story || (!story.IsPlaying && story.IsActionPrompt));
+            bool spell = story && story.IsActionPrompt && SpellGuide.IsHint(story.Prompt);
+            magic.Render(headCamera, handDetector, gaze ? (story ? story.Aim : headCamera) : null, leftAlpha, rightAlpha, spell);
+        }
+
+        private void ResolveInteractionHands(StoryFlow flow, StoryPlayback story, out bool wantLeft, out bool wantRight)
+        {
+            wantLeft = wantRight = false;
+            if (!flow)
+            {
+                wantLeft = wantRight = showHandVisuals;
+                return;
+            }
+            if (flow.Finished || flow.ReturningToReality) return;
+            if (_reportCard && _reportCard.IsPresenting) return;
+
+            bool isXR = XRSettings.isDeviceActive;
+            string prompt = story ? story.Prompt : "";
+            bool isAction = story && story.IsActionPrompt;
+
+            if (isAction && SpellGuide.IsHint(prompt))
+            {
+                wantLeft = wantRight = true;
+                ApplyXRComfortFilter(isXR, ref wantLeft, ref wantRight);
+                return;
+            }
+
+            if (flow.AwaitingChoice)
+            {
+                wantRight = true;
+                wantLeft = isXR && IsXRHandRaised(handDetector.Left);
+                ApplyXRComfortFilter(isXR, ref wantLeft, ref wantRight);
+                return;
+            }
+
+            switch (flow.Chapter)
+            {
+                case 0:
+                    if (_hallStory && _hallStory.Dragon is { Active: true, Defeated: false })
+                    {
+                        wantLeft = wantRight = true;
+                        break;
+                    }
+                    if (!story || story.IsPlaying || (_hallStory && _hallStory.InArrival) || !isAction) break;
+                    if (ContainsAny(prompt, "环顾", "回正", "左右", "轻蹲", "前往", "集齐")) break;
+                    if (ContainsAny(prompt, "双手", "合拢", "站起抬梯", "推掌", "石梯合拢"))
+                    {
+                        wantLeft = wantRight = true;
+                    }
+                    else
+                    {
+                        wantRight = true;
+                    }
+                    break;
+
+                case 1:
+                    if (!story || story.IsPlaying) break;
+                    if (ContainsAny(prompt, "左掌托羽", "稳稳托住"))
+                    {
+                        wantLeft = true;
+                    }
+                    else if (ContainsAny(prompt, "右掌收屋", "压掌复原"))
+                    {
+                        wantLeft = wantRight = true;
+                    }
+                    else if (isAction && !ContainsAny(prompt, "前往", "集齐"))
+                    {
+                        wantRight = true;
+                    }
+                    else if (story.ShotId == "C04_C07" && (handDetector.IsRightPinching || handDetector.IsLeftPinching))
+                    {
+                        // Keep hand visible if player is mid-grasp during the brief hat protest dialogue.
+                        wantRight = handDetector.IsRightPinching;
+                        wantLeft = handDetector.IsLeftPinching;
+                    }
+                    break;
+
+                case 2:
+                    if (!_duelStory) break;
+                    switch (_duelStory.CurrentStage)
+                    {
+                        case DefenseStoryStage.Waiting_Unity1_BaguaReflect:
+                            wantLeft = wantRight = true;
+                            break;
+                        case DefenseStoryStage.Waiting_Unity2_ThunderBreak:
+                            wantRight = true;
+                            // Left hand appears only while dispersing the incoming blue wave (or raised in XR).
+                            wantLeft = ContainsAny(prompt, "左手", "蓝波") ||
+                                       (isXR && IsXRHandRaised(handDetector.Left));
+                            break;
+                        case DefenseStoryStage.Waiting_Unity3_ReturnWand:
+                            wantRight = true;
+                            break;
+                        case DefenseStoryStage.Playing_D04_ApplauseAndStamp:
+                            wantRight = ContainsAny(prompt, "等教授握稳", "松开手指");
+                            break;
+                    }
+                    break;
+
+                case 3:
+                    if (!_flightRig || !story) break;
+                    switch (_flightRig.CurrentStage)
+                    {
+                        case FlightClassStage.WaitingToStepOnSword:
+                            if (isAction && ContainsAny(prompt, "推掌", "起飞"))
+                                wantRight = true;
+                            break;
+                        case FlightClassStage.FlyingChaseSnitch:
+                            if (_flightRig.InSkyway || story.IsPlaying)
+                                wantLeft = wantRight = true;
+                            else if (isAction && ContainsAny(prompt, "推掌", "抓住", "抓到", "捏住", "放慢"))
+                            {
+                                wantRight = true;
+                            }
+                            break;
+                        case FlightClassStage.SnitchCaughtComplete:
+                        case FlightClassStage.ReturningSnitch:
+                            wantRight = true;
+                            break;
+                    }
+                    break;
+            }
+
+            ApplyXRComfortFilter(isXR, ref wantLeft, ref wantRight);
+        }
+
+        private void ApplyXRComfortFilter(bool isXR, ref bool wantLeft, ref bool wantRight)
+        {
+            if (!isXR || (!wantLeft && !wantRight)) return;
+            // On real PICO hardware inside an active interaction window:
+            //  - Allow left-handed players to use their left hand naturally for single-hand pinch/grab tasks
+            //  - Hide either hand if lowered down at the waist/outside the forward comfort cone
+            if (wantRight && !wantLeft &&
+                (handDetector.IsLeftPinching || (IsXRHandRaised(handDetector.Left) && !IsXRHandRaised(handDetector.Right))))
+            {
+                wantLeft = true;
+            }
+            if (wantLeft && !IsXRHandInView(handDetector.Left)) wantLeft = false;
+            if (wantRight && !IsXRHandInView(handDetector.Right)) wantRight = false;
+        }
+
+        private bool IsXRHandRaised(HandSample sample)
+        {
+            if (!sample.Tracked || !headCamera) return false;
+            Vector3 local = headCamera.InverseTransformPoint(sample[UnityEngine.XR.Hands.XRHandJointID.Palm].position);
+            return local.z > .16f && local.y > -.34f;
+        }
+
+        private bool IsXRHandInView(HandSample sample)
+        {
+            if (!sample.Tracked || !headCamera) return false;
+            if (sample.Pinching) return true;
+            Vector3 local = headCamera.InverseTransformPoint(sample[UnityEngine.XR.Hands.XRHandJointID.Palm].position);
+            return local.z > .10f && local.y > -.44f;
+        }
+
+        private static bool ContainsAny(string text, params string[] needles)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            for (int i = 0; i < needles.Length; i++)
+                if (text.IndexOf(needles[i], StringComparison.Ordinal) >= 0) return true;
+            return false;
+        }
+
+        // Desktop keyboard preview has neither a gaze ray nor a fingertip
+        // with which to use the floating orb. Keep both available in XR.
+        private bool KeyboardPreview => StoryFlow.Active != null &&
+            !UnityEngine.XR.XRSettings.isDeviceActive &&
+            (handDetector == null || (!handDetector.IsRightHandTracked && !handDetector.IsLeftHandTracked));
+
+#if UNITY_EDITOR
+        private void CreateFloatingControlPanel()
+        {
+            if (poseRecorder == null) poseRecorder = FindAnyObjectByType<PoseRecorder>();
             _sceneName = SceneManager.GetActiveScene().name;
             _sceneGuideLine = ResolveSceneGuideText(_sceneName);
             _cnFont = CreateChineseSafeFont(28);
             InitClickAudio();
 
-            CreateHandVisuals();
-            CreateGazeReticle();
-            CreateFloatingControlPanel();
-            TryBindHandSubsystem();
-        }
-
-        private void OnDestroy()
-        {
-            for (int i = 0; i < _ownedMaterials.Count; i++)
-            {
-                if (_ownedMaterials[i] != null)
-                {
-                    Destroy(_ownedMaterials[i]);
-                }
-            }
-            _ownedMaterials.Clear();
-
-            if (_clickClip != null)
-            {
-                Destroy(_clickClip);
-            }
-        }
-
-        private void Update()
-        {
-            if (_isQuittingOrDisabled) return;
-
-            bool replayHidden = hideDuringReplay &&
-                                ((triggerBus != null && triggerBus.IsReplayMode) ||
-                                 (handDetector != null && handDetector.IsReplayOverride));
-
-            if (replayHidden)
-            {
-                SetAllVisualsVisible(false);
-                return;
-            }
-
-            UpdateHandVisuals();
-            UpdateGazeReticle();
-            UpdateControlPanel();
-        }
-
-        private void SetAllVisualsVisible(bool visible)
-        {
-            if (_handVisualRoot != null && _handVisualRoot.gameObject.activeSelf != visible)
-                _handVisualRoot.gameObject.SetActive(visible);
-            if (_reticleRoot != null && _reticleRoot.gameObject.activeSelf != visible)
-                _reticleRoot.gameObject.SetActive(visible);
-            if (_panelRoot != null && _panelRoot.gameObject.activeSelf != visible)
-                _panelRoot.gameObject.SetActive(visible);
-            if (_reopenOrbRoot != null && _reopenOrbRoot.gameObject.activeSelf != visible)
-                _reopenOrbRoot.gameObject.SetActive(visible);
-        }
-
-        // =====================================================================
-        // 1. 26-Joint Bare-Hand Visualizer
-        // =====================================================================
-
-        private void CreateHandVisuals()
-        {
-            _jointCount = XRHandJointID.EndMarker.ToIndex();
-            _handVisualRoot = new GameObject("VR_BareHandVisuals").transform;
-            _handVisualRoot.SetParent(transform, false);
-
-            _matLeftBase = CreateUnlitMaterial(new Color(0.18f, 0.92f, 0.52f, 0.92f), transparent: true);
-            _matRightBase = CreateUnlitMaterial(new Color(0.24f, 0.88f, 1.0f, 0.92f), transparent: true);
-            _matPinchGlow = CreateUnlitMaterial(new Color(1.0f, 0.96f, 0.58f, 1.0f), transparent: false);
-            _matSwordGlow = CreateUnlitMaterial(new Color(1.0f, 0.82f, 0.22f, 1.0f), transparent: false);
-
-            BuildHandJointSpheres("LeftHand_26Joints", _matLeftBase, out _leftJoints, out _leftRenderers);
-            BuildHandJointSpheres("RightHand_26Joints", _matRightBase, out _rightJoints, out _rightRenderers);
-        }
-
-        private void BuildHandJointSpheres(string groupName, Material baseMat, out Transform[] joints, out Renderer[] renderers)
-        {
-            var group = new GameObject(groupName).transform;
-            group.SetParent(_handVisualRoot, false);
-
-            joints = new Transform[_jointCount];
-            renderers = new Renderer[_jointCount];
-
-            for (int i = 0; i < _jointCount; i++)
-            {
-                var sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                sphere.name = $"Joint_{i:00}";
-                sphere.transform.SetParent(group, false);
-                Destroy(sphere.GetComponent<Collider>());
-
-                float size = GetBaseJointDiameter(i);
-                sphere.transform.localScale = Vector3.one * size;
-
-                var r = sphere.GetComponent<Renderer>();
-                r.sharedMaterial = baseMat;
-                r.shadowCastingMode = ShadowCastingMode.Off;
-                r.receiveShadows = false;
-
-                sphere.SetActive(false);
-                joints[i] = sphere.transform;
-                renderers[i] = r;
-            }
-        }
-
-        private float GetBaseJointDiameter(int jointIndex)
-        {
-            if (jointIndex == IndexPalm) return 0.024f;
-            if (jointIndex == IndexThumbTip || jointIndex == IndexIndexTip ||
-                jointIndex == IndexMiddleTip || jointIndex == IndexRingTip || jointIndex == IndexLittleTip)
-            {
-                return 0.017f;
-            }
-            return 0.0125f;
-        }
-
-        private void UpdateHandVisuals()
-        {
-            if (_handVisualRoot == null) return;
-            if (!showHandVisuals)
-            {
-                if (_handVisualRoot.gameObject.activeSelf) _handVisualRoot.gameObject.SetActive(false);
-                return;
-            }
-            if (!_handVisualRoot.gameObject.activeSelf) _handVisualRoot.gameObject.SetActive(true);
-
-            if (_handSubsystem == null || !_handSubsystem.running)
-            {
-                TryBindHandSubsystem();
-                if (_handSubsystem == null || !_handSubsystem.running)
-                {
-                    HideHandSpheres(_leftJoints);
-                    HideHandSpheres(_rightJoints);
-                    return;
-                }
-            }
-
-            try
-            {
-                _handSubsystem.TryUpdateHands(XRHandSubsystem.UpdateType.Dynamic);
-
-                bool leftPinch = handDetector != null && handDetector.IsLeftPinching;
-                bool rightPinch = handDetector != null && handDetector.IsRightPinching;
-                bool rightSword = handDetector != null && handDetector.IsRightSwordFinger;
-
-                UpdateSingleHandSpheres(_handSubsystem.leftHand, _leftJoints, _leftRenderers, _matLeftBase, leftPinch, isSwordFinger: false);
-                UpdateSingleHandSpheres(_handSubsystem.rightHand, _rightJoints, _rightRenderers, _matRightBase, rightPinch, rightSword);
-            }
-            catch (ObjectDisposedException)
-            {
-                _handSubsystem = null;
-                HideHandSpheres(_leftJoints);
-                HideHandSpheres(_rightJoints);
-            }
-            catch (ArgumentNullException)
-            {
-                _handSubsystem = null;
-                HideHandSpheres(_leftJoints);
-                HideHandSpheres(_rightJoints);
-            }
-        }
-
-        private static void HideHandSpheres(Transform[] joints)
-        {
-            if (joints == null) return;
-            for (int i = 0; i < joints.Length; i++)
-            {
-                if (joints[i] != null && joints[i].gameObject.activeSelf)
-                {
-                    joints[i].gameObject.SetActive(false);
-                }
-            }
-        }
-
-        private void UpdateSingleHandSpheres(
-            XRHand hand, Transform[] joints, Renderer[] renderers,
-            Material baseMat, bool isPinching, bool isSwordFinger)
-        {
-            if (_isQuittingOrDisabled || !hand.isTracked)
-            {
-                HideHandSpheres(joints);
-                return;
-            }
-
-            bool hasOrigin = xrOriginTransform != null;
-            Pose originPose = hasOrigin ? new Pose(xrOriginTransform.position, xrOriginTransform.rotation) : Pose.identity;
-
-            try
-            {
-                for (int i = 0; i < joints.Length; i++)
-                {
-                    var id = XRHandJointIDUtility.FromIndex(i);
-                    var joint = hand.GetJoint(id);
-                    if (joint.trackingState == XRHandJointTrackingState.None || !joint.TryGetPose(out Pose localPose))
-                    {
-                        if (joints[i].gameObject.activeSelf) joints[i].gameObject.SetActive(false);
-                        continue;
-                    }
-
-                    Pose worldPose = hasOrigin ? localPose.GetTransformedBy(originPose) : localPose;
-                    if (!joints[i].gameObject.activeSelf) joints[i].gameObject.SetActive(true);
-                    joints[i].SetPositionAndRotation(worldPose.position, worldPose.rotation);
-
-                    float baseDiameter = GetBaseJointDiameter(i);
-                    Material targetMat = baseMat;
-                    float scaleMul = 1f;
-
-                    if (isPinching && (i == IndexThumbTip || i == IndexIndexTip))
-                    {
-                        targetMat = _matPinchGlow;
-                        scaleMul = 1.48f;
-                    }
-                    else if (isSwordFinger && (i == IndexIndexTip || i == IndexMiddleTip || i == IndexIndexDistal || i == IndexMiddleDistal))
-                    {
-                        targetMat = _matSwordGlow;
-                        scaleMul = 1.36f;
-                    }
-
-                    if (renderers[i].sharedMaterial != targetMat)
-                    {
-                        renderers[i].sharedMaterial = targetMat;
-                    }
-                    joints[i].localScale = Vector3.one * (baseDiameter * scaleMul);
-                }
-            }
-            catch (ObjectDisposedException)
-            {
-                _handSubsystem = null;
-                HideHandSpheres(joints);
-            }
-        }
-
-        private void TryBindHandSubsystem()
-        {
-            if (_isQuittingOrDisabled)
-            {
-                _handSubsystem = null;
-                return;
-            }
-
-            var settings = XRGeneralSettings.Instance;
-            if (settings == null || settings.Manager == null || settings.Manager.activeLoader == null)
-            {
-                _handSubsystem = null;
-                return;
-            }
-
-            try
-            {
-                var loaded = settings.Manager.activeLoader.GetLoadedSubsystem<XRHandSubsystem>();
-                if (loaded == null || !loaded.running)
-                {
-                    _handSubsystem = null;
-                    return;
-                }
-                _handSubsystem = loaded;
-            }
-            catch (ObjectDisposedException)
-            {
-                _handSubsystem = null;
-            }
-            catch (ArgumentNullException)
-            {
-                _handSubsystem = null;
-            }
-        }
-
-        // =====================================================================
-        // 2. Subtle Center Gaze Reticle
-        // =====================================================================
-
-        private void CreateGazeReticle()
-        {
-            _reticleRoot = new GameObject("VR_CenterGazeReticle").transform;
-            _reticleRoot.SetParent(transform, false);
-
-            _matReticleIdle = CreateUnlitMaterial(new Color(0.75f, 0.95f, 1.0f, 0.58f), transparent: true);
-            _matReticlePinch = CreateUnlitMaterial(new Color(1.0f, 0.88f, 0.30f, 0.90f), transparent: true);
-
-            var rendList = new List<Renderer>(9);
-
-            // Subtle inner dot
-            var dot = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            dot.name = "ReticleDot";
-            dot.transform.SetParent(_reticleRoot, false);
-            dot.transform.localScale = Vector3.one * 0.011f;
-            Destroy(dot.GetComponent<Collider>());
-            var dotRend = dot.GetComponent<Renderer>();
-            dotRend.sharedMaterial = _matReticleIdle;
-            dotRend.shadowCastingMode = ShadowCastingMode.Off;
-            rendList.Add(dotRend);
-
-            // Thin octagonal halo ring around dot
-            var ringHolder = new GameObject("ReticleHaloRing").transform;
-            ringHolder.SetParent(_reticleRoot, false);
-            const int segs = 8;
-            float r = 0.022f;
-            for (int i = 0; i < segs; i++)
-            {
-                float a = i * (360f / segs);
-                float rad = a * Mathf.Deg2Rad;
-                var seg = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                seg.name = $"RingSeg_{i}";
-                seg.transform.SetParent(ringHolder, false);
-                seg.transform.localPosition = new Vector3(Mathf.Cos(rad) * r, Mathf.Sin(rad) * r, 0f);
-                seg.transform.localRotation = Quaternion.Euler(0f, 0f, a);
-                seg.transform.localScale = new Vector3(0.0028f, 0.017f, 0.002f);
-                Destroy(seg.GetComponent<Collider>());
-                var rend = seg.GetComponent<Renderer>();
-                rend.sharedMaterial = _matReticleIdle;
-                rend.shadowCastingMode = ShadowCastingMode.Off;
-                rendList.Add(rend);
-            }
-
-            _reticleRenderers = rendList.ToArray();
-        }
-
-        private void UpdateGazeReticle()
-        {
-            if (_reticleRoot == null || headCamera == null) return;
-            if (!showGazeReticle)
-            {
-                if (_reticleRoot.gameObject.activeSelf) _reticleRoot.gameObject.SetActive(false);
-                return;
-            }
-            if (!_reticleRoot.gameObject.activeSelf) _reticleRoot.gameObject.SetActive(true);
-
-            _reticleRoot.position = headCamera.position + headCamera.forward * 2.0f;
-            _reticleRoot.rotation = Quaternion.LookRotation(headCamera.forward, headCamera.up);
-
-            bool anyPinch = handDetector != null && (handDetector.IsLeftPinching || handDetector.IsRightPinching);
-            Material targetMat = anyPinch ? _matReticlePinch : _matReticleIdle;
-            if (_reticleRenderers != null && _reticleRenderers.Length > 0 && _reticleRenderers[0].sharedMaterial != targetMat)
-            {
-                for (int i = 0; i < _reticleRenderers.Length; i++)
-                {
-                    if (_reticleRenderers[i] != null) _reticleRenderers[i].sharedMaterial = targetMat;
-                }
-            }
-        }
-
-        // =====================================================================
-        // 3. In-VR Bare-Hand Pokeable Floating Control Panel
-        // =====================================================================
-
-        private void CreateFloatingControlPanel()
-        {
             // Main Panel Root
             var panelGo = new GameObject("VR_BareHandControlPanel");
             panelGo.transform.SetParent(transform, false);
@@ -563,9 +441,13 @@ namespace TaoistMagicAcademy.Core
             AddPokeButton("重置本关", new Vector3(-0.186f, row3Y, 0f), new Vector2(0.114f, 0.048f),
                 new Color(0.42f, 0.20f, 0.18f, 0.95f),
                 () => TriggerActionWithToast(ShotAction.ResetLevel, "已重置本关"));
-            AddPokeButton("盖S章", new Vector3(-0.062f, row3Y, 0f), new Vector2(0.114f, 0.048f),
+            AddPokeButton(_sceneName.Contains("Defense") ? "递还魔杖" : "成绩单", new Vector3(-0.062f, row3Y, 0f), new Vector2(0.114f, 0.048f),
                 new Color(0.62f, 0.22f, 0.16f, 0.95f),
-                () => TriggerActionWithToast(ShotAction.AwardSStamp, "已触发盖下 S 级印章"));
+                () =>
+                {
+                    if (_sceneName.Contains("Defense")) TriggerActionWithToast(ShotAction.AwardSStamp, "递还魔杖");
+                    else FindAnyObjectByType<SGradeReportCard>()?.ShowQuestScrollBrief();
+                });
             _recordButton = AddPokeButton("录制动作", new Vector3(0.062f, row3Y, 0f), new Vector2(0.114f, 0.048f),
                 _recordIdleColor,
                 ToggleRecordingFromPanel);
@@ -612,7 +494,7 @@ namespace TaoistMagicAcademy.Core
                 BaseLocalPos = Vector3.zero
             };
 
-            SetPanelCollapsed(false);
+            SetPanelCollapsed(StoryFlow.Active != null);
         }
 
         private void BuildSceneSpecificActionRow(float rowY, Color btnColor)
@@ -620,7 +502,16 @@ namespace TaoistMagicAcademy.Core
             if (_sceneName.IndexOf("Staircase", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 _sceneName.IndexOf("Scene0", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                AddPokeButton("对接断梯", new Vector3(0f, rowY, 0f), new Vector2(0.24f, 0.052f), btnColor,
+                bool storyHall = StoryFlow.Active != null;
+                var size = new Vector2(storyHall ? 0.20f : 0.146f, 0.052f);
+                if (!storyHall)
+                {
+                    AddPokeButton("接信 / 入门", new Vector3(-0.162f, rowY, 0f), size, btnColor,
+                        () => TriggerActionWithToast(ShotAction.OpenPortalLetter, "接信 / 入门"));
+                }
+                AddPokeButton("挂画 / 换位", new Vector3(storyHall ? -0.115f : 0f, rowY, 0f), size, btnColor,
+                    () => TriggerActionWithToast(ShotAction.PalmPush, "挂画 / 换位"));
+                AddPokeButton("对接断梯", new Vector3(storyHall ? 0.115f : 0.162f, rowY, 0f), size, btnColor,
                     () => TriggerActionWithToast(ShotAction.SquatStairAlign, "触发：对接旋转断梯"));
             }
             else if (_sceneName.IndexOf("Charms", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -628,8 +519,8 @@ namespace TaoistMagicAcademy.Core
             {
                 AddPokeButton("起!全屋飞", new Vector3(-0.115f, rowY, 0f), new Vector2(0.20f, 0.052f), btnColor,
                     () => TriggerActionWithToast(ShotAction.PalmLiftRise, "触发：起! 全屋漂浮"));
-                AddPokeButton("收!全归位", new Vector3(0.115f, rowY, 0f), new Vector2(0.20f, 0.052f), btnColor,
-                    () => TriggerActionWithToast(ShotAction.PalmDownSettle, "触发：收! 全部归位"));
+                AddPokeButton("归位 / 收", new Vector3(0.115f, rowY, 0f), new Vector2(0.20f, 0.052f), btnColor,
+                    () => TriggerActionWithToast(ShotAction.PalmDownSettle, "逐件归位 / 收尾"));
             }
             else if (_sceneName.IndexOf("Defense", StringComparison.OrdinalIgnoreCase) >= 0 ||
                      _sceneName.IndexOf("Duel", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -650,8 +541,8 @@ namespace TaoistMagicAcademy.Core
                     () => TriggerActionWithToast(ShotAction.SummonFlyingSword, "触发：召唤本命飞剑"));
                 AddPokeButton("起飞/加速", new Vector3(0.0f, rowY, 0f), new Vector2(0.146f, 0.052f), btnColor,
                     () => TriggerActionWithToast(ShotAction.FlightBoost, "触发：御剑起飞 / 音爆加速"));
-                AddPokeButton("抓飞球", new Vector3(0.162f, rowY, 0f), new Vector2(0.146f, 0.052f), btnColor,
-                    () => TriggerActionWithToast(ShotAction.GrabGoldenSnitch, "触发：捕获金色飞球"));
+                AddPokeButton("抓球 / 交还", new Vector3(0.162f, rowY, 0f), new Vector2(0.146f, 0.052f), btnColor,
+                    () => TriggerActionWithToast(ShotAction.GrabGoldenSnitch, "抓球 / 交还"));
             }
             else
             {
@@ -711,9 +602,14 @@ namespace TaoistMagicAcademy.Core
 
         private void UpdateControlPanel()
         {
-            if (_panelRoot == null || headCamera == null) return;
+            if (headCamera == null) return;
+            if (_panelRoot == null)
+            {
+                if (!showControlPanel) return;
+                CreateFloatingControlPanel();
+            }
 
-            if (!showControlPanel)
+            if (!showControlPanel || (KeyboardPreview && _panelCollapsed))
             {
                 if (_panelRoot.gameObject.activeSelf) _panelRoot.gameObject.SetActive(false);
                 if (_reopenOrbRoot != null && _reopenOrbRoot.gameObject.activeSelf) _reopenOrbRoot.gameObject.SetActive(false);
@@ -936,7 +832,7 @@ namespace TaoistMagicAcademy.Core
         private void TriggerActionWithToast(ShotAction action, string toast)
         {
             ShowToast(toast);
-            triggerBus?.TriggerFromGesture(action);
+            triggerBus?.TriggerFromPanel(action);
         }
 
         private void LoadSceneSafe(string targetScene)
@@ -944,7 +840,8 @@ namespace TaoistMagicAcademy.Core
             if (Application.CanStreamedLevelBeLoaded(targetScene))
             {
                 ShowToast($"正在切换：{targetScene}");
-                SceneManager.LoadScene(targetScene);
+                if (StoryFlow.Active != null) StoryFlow.Active.GoTo(targetScene);
+                else SceneManager.LoadScene(targetScene);
             }
             else
             {
@@ -964,24 +861,26 @@ namespace TaoistMagicAcademy.Core
             if (sceneName.IndexOf("Staircase", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 sceneName.IndexOf("Scene0", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                return "【旋转楼梯大厅】捏合捡球 → 拖画框磁吸 → 蹲起或戳[对接断梯]";
+                return StoryFlow.Active != null
+                    ? "左右各看一次再回正 → 挂画换位 → 领成绩单 → 蹲起对接"
+                    : "接信入门 → 挂画换位 → 领成绩单 → 蹲起对接";
             }
             if (sceneName.IndexOf("Charms", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 sceneName.IndexOf("Scene1", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                return "魔咒课：掌心上抬全屋起飞 → 准星/手指瞄准飞书·课桌·教授帽捏合抓起 → 拖向或看向发光虚影松手归位 → 掌心下压收尾";
+                return "翻掌起物 → 假发、尖帽、古书归位 → 压掌留下羽毛";
             }
             if (sceneName.IndexOf("Defense", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 sceneName.IndexOf("Duel", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 sceneName.IndexOf("Scene2", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                return "【防御课】戳[对手发咒] → 双掌外展[八卦盾] → 剑指画符/天雷破盾";
+                return "双掌描弧反弹 → 并指画闪电破盾 → 递还魔杖";
             }
             if (sceneName.IndexOf("Flying", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 sceneName.IndexOf("Flight", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 sceneName.IndexOf("Scene3", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                return "【飞行课】双臂摊平[召飞剑] → 迈步起飞 → 推掌加速 → 捏合抓飞球";
+                return "捏合手指，召唤飞剑 → 推掌起飞 → 抓球 → 放回木盒";
             }
             return $"【道士魔法学院 v3】当前场景：{sceneName}";
         }
@@ -990,7 +889,8 @@ namespace TaoistMagicAcademy.Core
         // Helpers: Chinese Font, URP Unlit Material, Procedural Click Beep
         // =====================================================================
 
-        private static Font CreateChineseSafeFont(int size)
+#endif
+        internal static Font CreateChineseSafeFont(int size)
         {
             try
             {
@@ -1051,6 +951,7 @@ namespace TaoistMagicAcademy.Core
             return Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         }
 
+#if UNITY_EDITOR
         private Text CreateCanvasText(string name, Transform parent, Vector2 anchoredPos, Vector2 sizeDelta, int fontSize, Color color, string initialText)
         {
             var go = new GameObject(name);
@@ -1140,5 +1041,6 @@ namespace TaoistMagicAcademy.Core
                 _clickAudio.PlayOneShot(_clickClip);
             }
         }
+#endif
     }
 }

@@ -27,6 +27,28 @@ namespace TaoistMagicAcademy.Level2
 
         private float _timer;
         private bool _defeated;
+        private DefenseDuelController _duel;
+        private float _fired, _flightTime;
+        internal const float GuardDepth = .85f;
+        public SpellProjectile StoryProjectile { get; private set; }
+        public float SecondsToImpact => StoryProjectile ? _flightTime - (Time.time - _fired) : float.PositiveInfinity;
+        internal Vector3 StoryLaunchPoint => wandTipPoint != null ? wandTipPoint.position : transform.position;
+        internal Vector3 GuardAxis => (StoryLaunchPoint - playerHeadTarget.position).normalized;
+        internal Vector3 GuardRight => Vector3.Cross(Vector3.up, GuardAxis).normalized;
+        internal Vector3 GuardPoint(float lateral) =>
+            playerHeadTarget.position + GuardAxis * GuardDepth + GuardRight * lateral;
+        internal Vector3 Contact => GuardPoint(_duel.AttackSide * .325f);
+        private bool InStory => _duel != null && _duel.StoryDriven;
+
+        private void Awake()
+        {
+            _duel = GetComponent<DefenseDuelController>();
+        }
+
+        public void PlaceStoryWand(Vector3 position)
+        {
+            if (wandTipPoint != null) wandTipPoint.position = position;
+        }
 
         private void OnEnable()
         {
@@ -48,6 +70,16 @@ namespace TaoistMagicAcademy.Level2
 
         private void Update()
         {
+            if (InStory)
+            {
+                if (StoryProjectile != null && !StoryProjectile.WasReflected && playerHeadTarget != null)
+                {
+                    // Resolve contact in LateUpdate after the shield samples both hands.
+                    // The endpoint stays fixed even when a frame straddles impact.
+                    PlaceProjectile(Mathf.Clamp01((Time.time - _fired) / _flightTime));
+                }
+                return;
+            }
             if (_defeated || !enableAutoCast) return;
 
             _timer += Time.deltaTime;
@@ -65,22 +97,46 @@ namespace TaoistMagicAcademy.Level2
                 _defeated = false;
                 _timer = 0f;
             }
-            else if (action == ShotAction.EnemyCastSpell)
+            else if (!InStory && action == ShotAction.EnemyCastSpell)
             {
                 CastWesternSpell();
             }
-            else if (action == ShotAction.ThunderSlash)
+            else if (!InStory && action == ShotAction.ThunderSlash)
             {
                 _defeated = true;
             }
         }
 
+        private void PlaceProjectile(float t)
+        {
+            var bend = GuardRight * (.89f * _duel.AttackSide) +
+                       Vector3.up * (_duel.GuardBeats == 2 ? .34f : .11f);
+            StoryProjectile.transform.position = Vector3.Lerp(StoryLaunchPoint, Contact, t)
+                + bend * Mathf.Sin(Mathf.PI * t);
+        }
+
+        public void ResetCaster()
+        {
+            if (StoryProjectile != null) Destroy(StoryProjectile.gameObject);
+            StoryProjectile = null;
+            _defeated = false;
+            _timer = 0f;
+        }
+
+        public void SetProjectileSpeed(float newSpeed)
+        {
+            projectileSpeed = Mathf.Max(1.0f, newSpeed);
+        }
+
         public void CastWesternSpell()
         {
+            if (InStory && (_duel.CurrentPhase != DefenseDuelPhase.Round1_DefenseVsClassmate ||
+                            StoryProjectile != null)) return;
+
             if (_defeated || westernSpellPrefab == null || wandTipPoint == null || playerHeadTarget == null)
                 return;
 
-            if (enemyNpcRig != null)
+            if (!InStory && enemyNpcRig != null)
             {
                 enemyNpcRig.PerformAction("CastSpell", sfxWandFire);
             }
@@ -88,13 +144,30 @@ namespace TaoistMagicAcademy.Level2
             Vector3 dir = (playerHeadTarget.position - wandTipPoint.position).normalized;
             var obj = Instantiate(westernSpellPrefab, wandTipPoint.position, Quaternion.LookRotation(dir));
             var proj = obj.GetComponent<SpellProjectile>();
-            if (proj != null)
+            if (proj == null) proj = obj.AddComponent<SpellProjectile>();
+            proj.isTaoistTalisman = false;
+            proj.speed = projectileSpeed;
+            proj.homingStrength = 0f;
+            Transform sender = enemyNpcRig != null ? enemyNpcRig.transform : transform;
+            if (InStory)
             {
-                proj.isTaoistTalisman = false;
-                proj.speed = projectileSpeed;
-                proj.homingStrength = 0f;
-                proj.Launch(dir, null, enemyNpcRig != null ? enemyNpcRig.transform : transform);
+                StoryProjectile = proj;
+                sender = wandTipPoint;
+                _fired = Time.time;
+                _flightTime = _duel.GuardBeats switch
+                {
+                    0 => Mathf.Max(.95f, (Vector3.Distance(StoryLaunchPoint, playerHeadTarget.position) - GuardDepth) / projectileSpeed),
+                    1 => .78f,
+                    _ => .86f
+                };
+                // Only keep projectile identity and lifetime. The story renderer
+                // follows its path instead of the green sphere and square sprites.
+                foreach (Transform child in obj.transform) child.gameObject.SetActive(false);
+                if (obj.TryGetComponent<Collider>(out var hitbox)) hitbox.enabled = false;
+                proj.enabled = false;
+                _duel.OnSpellCast();
             }
+            proj.Launch(dir, null, sender);
         }
     }
 }

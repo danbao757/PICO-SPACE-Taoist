@@ -41,15 +41,30 @@ namespace TaoistMagicAcademy.Editor
         private const string Scene2Path = ScenesDir + "/Scene2_DefenseDuel.unity";
         private const string Scene3Path = ScenesDir + "/Scene3_FlyingClass.unity";
 
+        // D 段（黑魔法防御课）PICO Story 180° 4 连镜定稿视频 & 1440x1440 无损尾帧
+        private const string DuelVideoRoot = "Assets/Art/PICO_Story_180/Level2_Duel";
+        private const string DuelVidD01 = DuelVideoRoot + "/D01_DuelEstablish.mp4";
+        private const string DuelVidD02 = DuelVideoRoot + "/D02_ReflectAndProfessorStepUp.mp4";
+        private const string DuelVidD03 = DuelVideoRoot + "/D03_ThunderBreakDropWand.mp4";
+        private const string DuelVidD04 = DuelVideoRoot + "/D04_ProfessorReceiveWandApplause.mp4";
+        private const string DuelTailD01 = DuelVideoRoot + "/Anchors/D01_TailFrame.png";
+        private const string DuelTailD02 = DuelVideoRoot + "/Anchors/D02_TailFrame.png";
+        private const string DuelTailD03 = DuelVideoRoot + "/Anchors/D03_TailFrame.png";
+        private const string DuelTailD04 = DuelVideoRoot + "/Anchors/D04_TailFrame.png";
+
+        // 高清黑底像素对齐成绩单贴图（0=空白, 1=魔咒S, 2=防御S, 3=飞行S）
+        private const string ReportCardUiRoot = "Assets/Art/UI/ReportCards";
+        private const string ReportCardTex0 = ReportCardUiRoot + "/ReportCard_0_Empty.png";
+        private const string ReportCardTex1 = ReportCardUiRoot + "/ReportCard_1_CharmsS.png";
+        private const string ReportCardTex2 = ReportCardUiRoot + "/ReportCard_2_DefenseS.png";
+        private const string ReportCardTex3 = ReportCardUiRoot + "/ReportCard_3_FlightS.png";
+
         private const string HdriDuskPath = "Assets/Art/HDRI/qwantani_dusk_2_puresky_4k.hdr";
         private const string HdriSunsetPath = "Assets/Art/HDRI/belfast_sunset_puresky_4k.hdr";
 
         private const string PolyHavenRoot = "Assets/Art/Props_Western/PolyHaven_CC0";
         private const string GltfFrameFancy01 = PolyHavenRoot + "/fancy_picture_frame_01/fancy_picture_frame_01_2k.gltf";
         private const string GltfFrameFancy02 = PolyHavenRoot + "/fancy_picture_frame_02/fancy_picture_frame_02_2k.gltf";
-        private const string GltfFrameHanging02 = PolyHavenRoot + "/hanging_picture_frame_02/hanging_picture_frame_02_2k.gltf";
-        private const string GltfFrameHanging03 = PolyHavenRoot + "/hanging_picture_frame_03/hanging_picture_frame_03_2k.gltf";
-        private const string GltfFrameStanding02 = PolyHavenRoot + "/standing_picture_frame_02/standing_picture_frame_02_2k.gltf";
         private const string GltfChandelier = PolyHavenRoot + "/lantern_chandelier_01/lantern_chandelier_01_2k.gltf";
         private const string GltfCandleholders = PolyHavenRoot + "/brass_candleholders/brass_candleholders_2k.gltf";
         private const string GltfGoblets = PolyHavenRoot + "/brass_goblets/brass_goblets_2k.gltf";
@@ -83,8 +98,11 @@ namespace TaoistMagicAcademy.Editor
         private const string TexDarkWoodNor = PolyHavenTexRoot + "/dark_wooden_planks/dark_wooden_planks_nor_gl_2k.png";
         private const string TexDarkWoodRough = PolyHavenTexRoot + "/dark_wooden_planks/dark_wooden_planks_rough_2k.jpg";
 
-        // 5 High-Res Hunyuan 3D AI Props (.glb)
-        private const string AiPropsRoot = "Assets/Art/Props_Taoist_AI";
+        // Story props and portrait frames (.glb)
+        private const string AiPropsRoot = "Assets/Art/Props_StoryRuntime";
+        private const string GlbGothicPortrait = AiPropsRoot + "/Gothic_Portrait.glb";
+        private const string GlbCountStag = AiPropsRoot + "/Count_Stag.glb";
+        private const string GlbElizabethSapphire = AiPropsRoot + "/Elizabeth_SapphireB.glb";
         private const string GlbFlyingSword = AiPropsRoot + "/flying_sword.glb";
         private const string GlbProfessorHat = AiPropsRoot + "/professor_hat.glb";
         private const string GlbGoldenOrb = AiPropsRoot + "/golden_orb.glb";
@@ -156,6 +174,18 @@ namespace TaoistMagicAcademy.Editor
             BuildScene2_DefenseDuelInternal(registerBuildSettings: true);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
+        }
+
+        [MenuItem("TaoistMagicAcademy/重建并验证 Scene 2（D段180°影游融合版）", false, 24)]
+        public static void BuildAndVerifyScene2()
+        {
+            EnsureOutputFolders();
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            BuildScene2_DefenseDuelInternal(registerBuildSettings: true);
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+
+            VerifyScene2StoryIntegration();
         }
 
         [MenuItem("TaoistMagicAcademy/生成 Scene 3：室外飞行课 (Scene3_FlyingClass)", false, 23)]
@@ -316,7 +346,7 @@ namespace TaoistMagicAcademy.Editor
             movableStairBridge.rotation = Quaternion.Euler(0f, 36f, 0f);
             BuildStoneStairBridgeGeometry(movableStairBridge, stoneMat, darkStoneMat, brassMat);
 
-            // 4. Poly Haven Picture Frames + MagicPortraitController (FrameA, FrameB, FatLady)
+            // 4. Picture frames and MagicPortraitController
             var portraitsRoot = new GameObject("MagicPortraits").transform;
             portraitsRoot.SetParent(envRoot);
 
@@ -331,13 +361,13 @@ namespace TaoistMagicAcademy.Editor
                 new Color(0.22f, 0.28f, 0.36f));
 
             MagicPortraitController fatLadyPortrait = CreateMagicPortraitUnit(
-                "FatLady_Portrait", GltfFrameHanging02, portraitsRoot,
+                "FatLady_Portrait", GlbGothicPortrait, portraitsRoot,
                 new Vector3(2.46f, 1.90f, 1.35f), Quaternion.Euler(0f, -90f, 0f), Vector3.one * 1.25f,
-                new Color(0.42f, 0.24f, 0.26f));
+                new Color(0.42f, 0.24f, 0.26f), "Gothic_Portrait");
 
-            // Additional decorative Poly Haven frame on right wall
-            InstantiateGltfOrFallback("DecorFrame_Hanging03", GltfFrameHanging03, portraitsRoot,
-                new Vector3(2.46f, 1.85f, -0.45f), Quaternion.Euler(0f, -90f, 0f), Vector3.one * 1.1f,
+            // The Count uses the oval artwork mesh in the stag frame.
+            InstantiateGltfOrFallback("DecorFrame_Hanging03", GlbCountStag, portraitsRoot,
+                new Vector3(2.46f, 1.85f, -0.45f), Quaternion.Euler(0f, -90f, 0f), Vector3.one * 0.96f,
                 p => CreateFallbackPictureFrame(p, brassMat, woodMat, new Color(0.25f, 0.28f, 0.24f)));
 
             // 5. Gesture Tutorial Props: Floor Prop + Tilted Painting Frame + Snap Target + Ghost Guide
@@ -349,12 +379,12 @@ namespace TaoistMagicAcademy.Editor
             Material runeOrbMat = GetOrCreateLitMaterial("Mat_TutorialRuneOrb.mat", new Color(1f, 0.82f, 0.24f), 0.7f, 0.8f, new Color(1f, 0.65f, 0.1f) * 1.5f);
             GameObject tutorialFloorProp = CreateSphere("TutorialFloorProp", tutorialRoot, new Vector3(-0.48f, 0.76f, 0.85f), Vector3.one * 0.16f, runeOrbMat);
 
-            // Tilted Painting Frame (uses Poly Haven standing_picture_frame_02 if imported)
+            // Elizabeth starts on the floor and hangs from the tutorial snap target.
             var tiltPaintingFrame = new GameObject("TiltPaintingFrame").transform;
             tiltPaintingFrame.SetParent(tutorialRoot);
             tiltPaintingFrame.position = new Vector3(0.55f, 1.18f, 0.95f);
             tiltPaintingFrame.rotation = Quaternion.Euler(0f, -24f, 22f);
-            InstantiateGltfOrFallback("FrameModel", GltfFrameStanding02, tiltPaintingFrame, Vector3.zero, Quaternion.identity, Vector3.one * 0.95f,
+            InstantiateGltfOrFallback("FrameModel", GlbElizabethSapphire, tiltPaintingFrame, Vector3.zero, Quaternion.identity, Vector3.one * 0.95f,
                 p => CreateFallbackPictureFrame(p, brassMat, woodMat, new Color(0.45f, 0.35f, 0.22f), 0.42f, 0.54f));
 
             // Snap Target + Translucent Ghost Guide
@@ -695,7 +725,7 @@ namespace TaoistMagicAcademy.Editor
                 ambientList.Add(prop);
             }
 
-            // 8. Telekinesis Beam + Rise Shockwave VFX
+            // 8. Telekinesis Beam
             var vfxRoot = new GameObject("CharmsVFX").transform;
             var beamGo = new GameObject("TelekinesisBeam");
             beamGo.transform.SetParent(vfxRoot);
@@ -708,10 +738,6 @@ namespace TaoistMagicAcademy.Editor
             telekinesisBeam.startColor = new Color(1f, 0.88f, 0.32f, 1f);
             telekinesisBeam.endColor = new Color(1f, 0.62f, 0.12f, 0.7f);
             telekinesisBeam.enabled = false;
-
-            ParticleSystem riseShockwaveVfx = CreateBurstParticleSystem(
-                "RiseShockwaveVfx", vfxRoot, new Vector3(0f, 0.6f, 2.2f),
-                new Color(1f, 0.84f, 0.32f, 0.95f), burstCount: 90, startSpeed: 6.5f, startSize: 0.16f, lifetime: 1.2f, radius: 2.2f);
 
             // 9. Wire CharmsClassController
             var controllerGo = new GameObject("CharmsClassController");
@@ -752,7 +778,6 @@ namespace TaoistMagicAcademy.Editor
 
             SetObjRef(so, "telekinesisBeam", telekinesisBeam);
             SetObjRef(so, "sfxSource", sfxSource);
-            SetObjRef(so, "riseShockwaveVfx", riseShockwaveVfx);
             so.ApplyModifiedPropertiesWithoutUndo();
 
             EditorSceneManager.SaveScene(scene, Scene1Path);
@@ -997,7 +1022,7 @@ namespace TaoistMagicAcademy.Editor
             SetObjRef(soCaster, "wandTipPoint", classmateWandTip);
             SetObjRef(soCaster, "playerHeadTarget", rig.HeadCamera);
             SetObjRef(soCaster, "westernSpellPrefab", westernSpellPrefab);
-            SetFloat(soCaster, "projectileSpeed", 5.0f);
+            SetFloat(soCaster, "projectileSpeed", 3.2f);
             SetBool(soCaster, "enableAutoCast", false);
             soCaster.ApplyModifiedPropertiesWithoutUndo();
 
@@ -1035,11 +1060,146 @@ namespace TaoistMagicAcademy.Editor
             SetObjRef(soDuel, "wandDropLandingSpot", wandDropLandingSpot);
             SetObjRef(soDuel, "professorHandReceiveTarget", professorHandReceiveTarget);
             SetObjRef(soDuel, "sfxSource", sharedSfx);
+
+            // 9. D 段 180° PICO Story 影游融合接入（若 4 条定稿视频就位则自动启用并校准球面 3D 锚点）
+            VideoClip d01Clip = AssetDatabase.LoadAssetAtPath<VideoClip>(DuelVidD01);
+            VideoClip d02Clip = AssetDatabase.LoadAssetAtPath<VideoClip>(DuelVidD02);
+            VideoClip d03Clip = AssetDatabase.LoadAssetAtPath<VideoClip>(DuelVidD03);
+            VideoClip d04Clip = AssetDatabase.LoadAssetAtPath<VideoClip>(DuelVidD04);
+            Texture2D d01Tail = AssetDatabase.LoadAssetAtPath<Texture2D>(DuelTailD01);
+            Texture2D d02Tail = AssetDatabase.LoadAssetAtPath<Texture2D>(DuelTailD02);
+            Texture2D d03Tail = AssetDatabase.LoadAssetAtPath<Texture2D>(DuelTailD03);
+            Texture2D d04Tail = AssetDatabase.LoadAssetAtPath<Texture2D>(DuelTailD04);
+
+            bool hasStoryAssets = d01Clip != null && d02Clip != null && d03Clip != null && d04Clip != null;
+            if (hasStoryAssets)
+            {
+                // 精准对齐 D01/D02/D03 1440x1440 VR180 球面像素测算坐标（玩家眼位世界坐标 0, 1.95, 0）
+                Vector3 eyeWorld = new Vector3(0f, 1.95f, 0f);
+                classmateRig.transform.position = new Vector3(-1.86f, 0.35f, 3.31f);
+                if (classmateWandTip != null)
+                {
+                    classmateWandTip.position = new Vector3(-1.86f, 2.05f, 3.31f);
+                }
+
+                // D02 教授身前亮青蓝 3D 护盾对准右侧教授胸前并正朝玩家眼位
+                professorRig.transform.position = new Vector3(2.36f, 0.35f, 1.50f);
+                professorBarrierShield.transform.SetParent(duelVfxRoot, true);
+                professorBarrierShield.transform.position = new Vector3(2.36f, 1.86f, 1.50f);
+                professorBarrierShield.transform.rotation = Quaternion.LookRotation((eyeWorld - professorBarrierShield.transform.position).normalized, Vector3.up);
+                SetObjRef(soThunder, "enemyTargetRoot", professorBarrierShield.transform);
+                soThunder.ApplyModifiedPropertiesWithoutUndo();
+
+                // D03 红绒布长台中央掉落木棒（沿 180° 视线射线上 0.95m 可伸手裸手抓取位置）
+                wandDropLandingSpot.position = new Vector3(0.13f, 1.46f, 0.81f);
+                wandDropLandingSpot.rotation = Quaternion.Euler(0f, 9f, 90f);
+                droppedWand.position = wandDropLandingSpot.position;
+                droppedWand.rotation = wandDropLandingSpot.rotation;
+
+                // D03 教授右手侧递还接收区（沿教授右手视线 1.15m 舒适伸手范围）
+                professorHandReceiveTarget.position = new Vector3(0.84f, 1.60f, 0.70f);
+                professorHandReceiveTarget.gameObject.SetActive(false);
+
+                SetBool(soDuel, "storyDrivenMode", true);
+                SetFloat(soDuel, "wandGrabRadius", 0.30f);
+                SetFloat(soDuel, "wandReturnRadius", 0.48f);
+
+                var storyDirector = controllersRoot.AddComponent<DefenseDuelStoryDirector>();
+                var soStory = new SerializedObject(storyDirector);
+                SetObjRef(soStory, "triggerBus", rig.TriggerBus);
+                SetObjRef(soStory, "headCamera", rig.HeadCamera);
+                SetObjRef(soStory, "duelController", duelCtrl);
+                SetObjRef(soStory, "enemyCaster", enemyCaster);
+                SetObjRef(soStory, "reportCard", rig.ReportCard);
+                SetObjRef(soStory, "clipD01Intro", d01Clip);
+                SetObjRef(soStory, "clipD02ReflectStepUp", d02Clip);
+                SetObjRef(soStory, "clipD03DropWand", d03Clip);
+                SetObjRef(soStory, "clipD04Applause", d04Clip);
+                SetObjRef(soStory, "tailD01", d01Tail);
+                SetObjRef(soStory, "tailD02", d02Tail);
+                SetObjRef(soStory, "tailD03", d03Tail);
+                SetObjRef(soStory, "tailD04", d04Tail);
+                SetBool(soStory, "hideLegacyGeometryOnStart", true);
+
+                SerializedProperty legacyProp = RequireProperty(soStory, "legacyGeometryRoots");
+                legacyProp.arraySize = 2;
+                legacyProp.GetArrayElementAtIndex(0).objectReferenceValue = envRoot.gameObject;
+                legacyProp.GetArrayElementAtIndex(1).objectReferenceValue = npcsRoot.gameObject;
+                soStory.ApplyModifiedPropertiesWithoutUndo();
+
+                Debug.Log("[TaoistV3SceneBuilder] Scene 2 已自动接入 D01–D04 180° 双缓冲影游融合导演与球面 3D 坐标对齐！");
+            }
+
             soDuel.ApplyModifiedPropertiesWithoutUndo();
 
             EditorSceneManager.SaveScene(scene, Scene2Path);
             if (registerBuildSettings) RegisterV3ScenesInBuildSettings();
             Debug.Log($"[TaoistV3SceneBuilder] Scene 2 生成完成：{Scene2Path}");
+        }
+
+        private static void VerifyScene2StoryIntegration()
+        {
+            Scene opened = EditorSceneManager.OpenScene(Scene2Path, OpenSceneMode.Single);
+            if (!opened.IsValid()) throw new Exception("[VerifyScene2] 无法打开 Scene2_DefenseDuel.unity");
+
+            var director = UnityEngine.Object.FindAnyObjectByType<DefenseDuelStoryDirector>();
+            var duelCtrl = UnityEngine.Object.FindAnyObjectByType<DefenseDuelController>();
+            var caster = UnityEngine.Object.FindAnyObjectByType<EnemyDuelCaster>();
+            var drawer = UnityEngine.Object.FindAnyObjectByType<AirTalismanDrawer>();
+            var reportCard = UnityEngine.Object.FindAnyObjectByType<SGradeReportCard>();
+
+            if (director == null) throw new Exception("[VerifyScene2] 缺少 DefenseDuelStoryDirector 组件！");
+            if (duelCtrl == null) throw new Exception("[VerifyScene2] 缺少 DefenseDuelController 组件！");
+            if (caster == null) throw new Exception("[VerifyScene2] 缺少 EnemyDuelCaster 组件！");
+            if (drawer == null) throw new Exception("[VerifyScene2] 缺少 AirTalismanDrawer 组件！");
+            if (reportCard == null) throw new Exception("[VerifyScene2] 缺少 SGradeReportCard 组件！");
+
+            var soStory = new SerializedObject(director);
+            string[] reqStoryProps = {
+                "triggerBus", "headCamera", "duelController", "enemyCaster", "reportCard",
+                "clipD01Intro", "clipD02ReflectStepUp", "clipD03DropWand", "clipD04Applause",
+                "tailD01", "tailD02", "tailD03", "tailD04"
+            };
+            foreach (string propName in reqStoryProps)
+            {
+                var p = soStory.FindProperty(propName);
+                if (p == null || p.objectReferenceValue == null)
+                    throw new Exception($"[VerifyScene2] DefenseDuelStoryDirector.{propName} 引用为空！");
+            }
+
+            var soDuel = new SerializedObject(duelCtrl);
+            if (!soDuel.FindProperty("storyDrivenMode").boolValue)
+                throw new Exception("[VerifyScene2] DefenseDuelController.storyDrivenMode 未开启！");
+
+            var soCard = new SerializedObject(reportCard);
+            var hdRendererProp = soCard.FindProperty("hdCardRenderer");
+            var hdTexProp = soCard.FindProperty("hdCardTextures");
+            if (hdRendererProp == null || hdRendererProp.objectReferenceValue == null)
+                throw new Exception("[VerifyScene2] SGradeReportCard.hdCardRenderer 为空！");
+            if (hdTexProp == null || hdTexProp.arraySize < 4 || hdTexProp.GetArrayElementAtIndex(2).objectReferenceValue == null)
+                throw new Exception("[VerifyScene2] SGradeReportCard.hdCardTextures 缺少黑魔法防御课成绩单贴图！");
+
+            // 验证 180° 内翻半球 Mesh 几何与法线朝向
+            Mesh dome = DefenseDuelStoryDirector.CreateInwardHemisphereMesh(18f, 32, 24, isFront: true);
+            if (dome.vertexCount != 33 * 25 || dome.triangles.Length != 32 * 24 * 6)
+                throw new Exception("[VerifyScene2] VR180 半球网格拓扑数量异常！");
+            Vector3 centerVert = dome.vertices[12 * 33 + 16]; // u=0.5, v=0.5 应精确对准 +Z
+            if (Vector3.Distance(centerVert.normalized, Vector3.forward) > 0.001f)
+                throw new Exception($"[VerifyScene2] VR180 半球中心未对准 +Z，实际={centerVert.normalized}");
+            Vector3 centerNorm = dome.normals[12 * 33 + 16];
+            if (Vector3.Dot(centerNorm, Vector3.back) < 0.99f)
+                throw new Exception($"[VerifyScene2] VR180 半球法线未朝内，实际={centerNorm}");
+            UnityEngine.Object.DestroyImmediate(dome);
+
+            // 校验两个投射物 Prefab 的 SpellProjectile 脚本引用非空（防止 Missing Script）
+            var westernPf = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabWesternSpellPath);
+            var talismanPf = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabTalismanPath);
+            if (westernPf == null || westernPf.GetComponent<SpellProjectile>() == null)
+                throw new Exception("[VerifyScene2] WesternSpellProjectile.prefab 缺少有效 SpellProjectile 组件！");
+            if (talismanPf == null || talismanPf.GetComponent<SpellProjectile>() == null)
+                throw new Exception("[VerifyScene2] TalismanProjectile.prefab 缺少有效 SpellProjectile 组件！");
+
+            Debug.Log("[VerifyScene2] ALL CHECKS PASSED: D01-D04 VideoClips, 4 TailFrames, HD ReportCards, Prefab SpellProjectiles, VR180 Dome Geometry & Normals, and Controller Wiring 100% Verified!");
         }
 
         // =====================================================================
@@ -1218,6 +1378,8 @@ namespace TaoistMagicAcademy.Editor
             mainCamGo.transform.localRotation = Quaternion.identity;
 
             var mainCam = mainCamGo.AddComponent<Camera>();
+            mainCam.clearFlags = CameraClearFlags.SolidColor;
+            mainCam.backgroundColor = Color.clear;
             mainCam.nearClipPlane = 0.05f;
             mainCam.farClipPlane = 600f;
             mainCam.depth = 0f;
@@ -1317,7 +1479,7 @@ namespace TaoistMagicAcademy.Editor
             // 4. SGradeReportCard with 3 S-stamp visuals
             ctx.ReportCard = CreateSGradeReportCard(systemsGo.transform, triggerBus, mainCamGo.transform);
 
-            // 5. TaoistVRHandHUD (26-joint bare-hand visuals + gaze reticle + pokeable VR panel)
+            // 5. Keep the gaze reticle. Joint markers and the control panel are opt-in.
             var handHudGo = new GameObject("TaoistVRHandHUD");
             handHudGo.transform.SetParent(systemsGo.transform, false);
             var handHud = handHudGo.AddComponent<TaoistVRHandHUD>();
@@ -1327,9 +1489,9 @@ namespace TaoistMagicAcademy.Editor
             SetObjRef(soHud, "poseRecorder", poseRecorder);
             SetObjRef(soHud, "xrOriginTransform", xrOriginGo.transform);
             SetObjRef(soHud, "headCamera", mainCamGo.transform);
-            SetBool(soHud, "showHandVisuals", true);
+            SetBool(soHud, "showHandVisuals", false);
             SetBool(soHud, "showGazeReticle", true);
-            SetBool(soHud, "showControlPanel", true);
+            SetBool(soHud, "showControlPanel", false);
             SetBool(soHud, "hideDuringReplay", true);
             soHud.ApplyModifiedPropertiesWithoutUndo();
             ctx.HandHud = handHud;
@@ -1375,11 +1537,42 @@ namespace TaoistMagicAcademy.Editor
 
             var cardRoot = new GameObject("CardVisualRoot");
             cardRoot.transform.SetParent(cardSystemGo.transform, false);
-            CreateBox("ParchmentBacking", cardRoot.transform, Vector3.zero, new Vector3(0.56f, 0.36f, 0.012f), parchmentMat, withCollider: false);
+            var backingGo = CreateBox("ParchmentBacking", cardRoot.transform, Vector3.zero, new Vector3(0.56f, 0.36f, 0.012f), parchmentMat, withCollider: false);
             var topRoller = CreateCylinder("ScrollRoller_Top", cardRoot.transform, new Vector3(0f, 0.19f, 0f), new Vector3(0.032f, 0.31f, 0.032f), rollerGoldMat, withCollider: false);
             topRoller.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
             var botRoller = CreateCylinder("ScrollRoller_Bottom", cardRoot.transform, new Vector3(0f, -0.19f, 0f), new Vector3(0.032f, 0.31f, 0.032f), rollerGoldMat, withCollider: false);
             botRoller.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+
+            // 若高清实拍成绩单贴图已入库，优先创建 3:4 竖版高清羊皮纸 Quad（并隐藏占位盒体）
+            Texture2D[] hdTextures =
+            {
+                AssetDatabase.LoadAssetAtPath<Texture2D>(ReportCardTex0),
+                AssetDatabase.LoadAssetAtPath<Texture2D>(ReportCardTex1),
+                AssetDatabase.LoadAssetAtPath<Texture2D>(ReportCardTex2),
+                AssetDatabase.LoadAssetAtPath<Texture2D>(ReportCardTex3)
+            };
+            MeshRenderer hdCardRenderer = null;
+            if (hdTextures[0] != null && hdTextures[1] != null && hdTextures[2] != null && hdTextures[3] != null)
+            {
+                backingGo.SetActive(false);
+                topRoller.SetActive(false);
+                botRoller.SetActive(false);
+
+                var hdQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                hdQuad.name = "HD_ReportCardQuad";
+                hdQuad.transform.SetParent(cardRoot.transform, false);
+                hdQuad.transform.localPosition = Vector3.zero;
+                hdQuad.transform.localRotation = Quaternion.identity; // 默认 -Z 面向玩家镜头
+                hdQuad.transform.localScale = new Vector3(0.42f, 0.56f, 1f); // 严格匹配 1080x1440 (3:4)
+                var quadCol = hdQuad.GetComponent<Collider>();
+                if (quadCol != null) UnityEngine.Object.DestroyImmediate(quadCol);
+
+                Material hdMat = GetOrCreateUnlitTextureMaterial("Mat_HDReportCard.mat", hdTextures[0]);
+                hdCardRenderer = hdQuad.GetComponent<MeshRenderer>();
+                hdCardRenderer.sharedMaterial = hdMat;
+                hdCardRenderer.shadowCastingMode = ShadowCastingMode.Off;
+                hdCardRenderer.receiveShadows = false;
+            }
 
             // 3 S-grade Stamp Visuals (0=Charms, 1=Defense, 2=Flight)
             string[] stampNames = { "Stamp_0_Charms_S", "Stamp_1_Defense_S", "Stamp_2_Flight_S" };
@@ -1405,10 +1598,6 @@ namespace TaoistMagicAcademy.Editor
                 stamps[i] = stampGo;
             }
 
-            ParticleSystem stampBurstVfx = CreateBurstParticleSystem(
-                "StampBurstVfx", cardRoot.transform, new Vector3(0f, 0f, -0.04f),
-                new Color(1f, 0.78f, 0.22f, 1f), burstCount: 45, startSpeed: 1.8f, startSize: 0.04f, lifetime: 0.65f, radius: 0.18f);
-
             ParticleSystem flyAwayTrailVfx = CreateLoopingParticleSystem(
                 "FlyAwayTrailVfx", cardRoot.transform, Vector3.zero,
                 new Color(1f, 0.88f, 0.36f, 0.9f), rateOverTime: 40f, startSpeed: 0.6f, startSize: 0.06f, lifetime: 0.85f, radius: 0.25f);
@@ -1427,12 +1616,42 @@ namespace TaoistMagicAcademy.Editor
                 stampsProp.GetArrayElementAtIndex(i).objectReferenceValue = stamps[i];
             }
 
-            SetObjRef(so, "stampBurstVfx", stampBurstVfx);
             SetObjRef(so, "flyAwayTrailVfx", flyAwayTrailVfx);
             SetObjRef(so, "sfxSource", sfx);
+            if (hdCardRenderer != null)
+            {
+                SetObjRef(so, "hdCardRenderer", hdCardRenderer);
+                SerializedProperty hdTexProp = RequireProperty(so, "hdCardTextures");
+                hdTexProp.arraySize = 4;
+                for (int i = 0; i < 4; i++)
+                {
+                    hdTexProp.GetArrayElementAtIndex(i).objectReferenceValue = hdTextures[i];
+                }
+            }
             so.ApplyModifiedPropertiesWithoutUndo();
 
             return reportCard;
+        }
+
+        private static Material GetOrCreateUnlitTextureMaterial(string fileName, Texture2D mainTex)
+        {
+            string path = MaterialsDir + "/" + fileName;
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Texture");
+                mat = new Material(shader);
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
+            if (mainTex != null)
+            {
+                if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", mainTex);
+                if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", mainTex);
+            }
+            EditorUtility.SetDirty(mat);
+            return mat;
         }
 
         // =====================================================================
@@ -1733,7 +1952,8 @@ namespace TaoistMagicAcademy.Editor
 
         private static MagicPortraitController CreateMagicPortraitUnit(
             string name, string gltfPath, Transform parent,
-            Vector3 position, Quaternion rotation, Vector3 scale, Color fallbackCanvasTint)
+            Vector3 position, Quaternion rotation, Vector3 scale, Color fallbackCanvasTint,
+            string frameName = "PolyHavenFrame")
         {
             var root = new GameObject(name).transform;
             root.SetParent(parent);
@@ -1744,7 +1964,7 @@ namespace TaoistMagicAcademy.Editor
             Material brassMat = GetOrCreateLitMaterial("Mat_AntiqueBrass.mat", new Color(0.78f, 0.58f, 0.24f), 0.85f, 0.65f);
             Material woodMat = GetOrCreateLitMaterial("Mat_AntiqueWood.mat", new Color(0.30f, 0.19f, 0.11f), 0.05f, 0.32f);
 
-            InstantiateGltfOrFallback("PolyHavenFrame", gltfPath, root, Vector3.zero, Quaternion.identity, Vector3.one,
+            InstantiateGltfOrFallback(frameName, gltfPath, root, Vector3.zero, Quaternion.identity, Vector3.one,
                 p => CreateFallbackPictureFrame(p, brassMat, woodMat, fallbackCanvasTint, 0.92f, 1.24f));
 
             // Dedicated Video Canvas Quad (faces +Z out from wall frame)
@@ -2073,7 +2293,7 @@ namespace TaoistMagicAcademy.Editor
             EnsureOutputFolders();
             var temp = new GameObject("WesternSpellProjectile");
 
-            Material spellCoreMat = GetOrCreateLitMaterial("Mat_WesternSpellCore.mat", new Color(0.24f, 1f, 0.44f), 0.2f, 0.8f, new Color(0.18f, 1f, 0.42f) * 3.0f);
+            Material spellCoreMat = GetOrCreateLitMaterial("Mat_WesternSpellCore.mat", new Color(1f, 0.18f, 0.12f), 0.2f, 0.8f, new Color(1f, 0.15f, 0.10f) * 3.2f);
             CreateSphere("SpellOrb", temp.transform, Vector3.zero, Vector3.one * 0.24f, spellCoreMat, withCollider: false);
 
             var col = temp.AddComponent<SphereCollider>();
@@ -2085,11 +2305,11 @@ namespace TaoistMagicAcademy.Editor
             rb.isKinematic = true;
 
             CreateLoopingParticleSystem("WesternSpellTrail", temp.transform, Vector3.zero,
-                new Color(0.25f, 1f, 0.46f, 0.92f), rateOverTime: 50f, startSpeed: 0.8f, startSize: 0.08f, lifetime: 0.42f, radius: 0.12f, playOnAwake: true);
+                new Color(1f, 0.24f, 0.14f, 0.94f), rateOverTime: 55f, startSpeed: 0.8f, startSize: 0.08f, lifetime: 0.42f, radius: 0.12f, playOnAwake: true);
 
             var proj = temp.AddComponent<SpellProjectile>();
             proj.isTaoistTalisman = false;
-            proj.speed = 5f;
+            proj.speed = 3.2f;
             proj.homingStrength = 0f;
             proj.lifeTime = 6f;
             proj.impactVfxPrefab = impactVfxPrefab;

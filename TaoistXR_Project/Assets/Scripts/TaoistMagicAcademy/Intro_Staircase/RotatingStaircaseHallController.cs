@@ -52,6 +52,39 @@ namespace TaoistMagicAcademy.Intro
         private bool _stairMoving;
         private float _visitTimer;
 
+        // 导演接管时禁用旧版循环串门与提前对接，仍复用场景中的物件和断梯动画。
+        internal bool Guided { get; private set; }
+        internal bool AwaitingSquat { get; set; }
+        internal bool Docked => _stairDocked;
+        internal float DockProgress { get; private set; }
+        internal bool Docking => _stairMoving || _stairDocked;
+        internal MagicPortraitController Visitor => frameAPortrait;
+        internal MagicPortraitController Host => frameBPortrait;
+        internal MagicPortraitController Gatekeeper => fatLadyPortrait;
+        internal Transform Frame => tiltPaintingFrame;
+        internal Transform Snap => paintingSnapTarget;
+        internal GameObject Guide => paintingGhostGuide;
+        internal Transform HallRoot => movableStairBridge != null ? movableStairBridge.parent : null;
+        internal SGradeReportCard Report => reportCard;
+        internal ShotTriggerBus Bus => triggerBus;
+        internal TaoistHandPoseDetector Hands => handDetector;
+        internal float SnapRadius => paintingSnapDistance;
+
+        internal void BeginStory()
+        {
+            Guided = true;
+            StopAllCoroutines();
+            _stairMoving = _stairDocked = false;
+            DockProgress = 0;
+            if (tutorialFloorProp != null) tutorialFloorProp.gameObject.SetActive(false);
+            if (paintingGhostGuide != null) paintingGhostGuide.SetActive(false);
+            // B09 入场时近端保持在平台边缘，远端低半截。
+            if (movableStairBridge == null || stairDockedPose == null) return;
+            movableStairBridge.SetPositionAndRotation(stairDockedPose.position, stairDockedPose.rotation);
+            Vector3 pivot = movableStairBridge.TransformPoint(new Vector3(0f, 0f, -2.7f));
+            movableStairBridge.RotateAround(pivot, movableStairBridge.right, 11f);
+        }
+
         private void OnEnable()
         {
             if (triggerBus != null) triggerBus.OnActionTriggered += HandleBusAction;
@@ -64,12 +97,17 @@ namespace TaoistMagicAcademy.Intro
 
         private void Start()
         {
+            sfxSource = StoryAudio.EnsureSfxSource(this, sfxSource);
+            if (sfxSnapSuccess == null) sfxSnapSuccess = StoryAudio.LoadSfx("Sfx_PortraitSnap");
+            if (sfxStoneStairGrind == null) sfxStoneStairGrind = StoryAudio.LoadSfx("Sfx_StoneStairGrind");
+            if (sfxQuestUnlock == null) sfxQuestUnlock = StoryAudio.LoadSfx("Sfx_QuestUnlock");
             if (classroomDoorGlowGuide != null) classroomDoorGlowGuide.SetActive(false);
-            if (paintingGhostGuide != null) paintingGhostGuide.SetActive(true);
+            if (paintingGhostGuide != null) paintingGhostGuide.SetActive(!Guided);
         }
 
         private void Update()
         {
+            if (Guided) return;
             UpdatePortraitVisitCycle();
 
             if (handDetector == null) return;
@@ -119,7 +157,7 @@ namespace TaoistMagicAcademy.Intro
 
         private void HandleBusAction(ShotAction action, string source)
         {
-            if (action == ShotAction.SquatStairAlign && !_stairDocked && !_stairMoving)
+            if (action == ShotAction.SquatStairAlign && !Docking && (!Guided || AwaitingSquat))
             {
                 StartCoroutine(DockStaircaseRoutine());
             }
@@ -155,6 +193,7 @@ namespace TaoistMagicAcademy.Intro
                 {
                     t += Time.deltaTime;
                     float k = Mathf.SmoothStep(0f, 1f, t / stairMoveDuration);
+                    DockProgress = k;
                     movableStairBridge.SetPositionAndRotation(
                         Vector3.Lerp(startPos, stairDockedPose.position, k),
                         Quaternion.Slerp(startRot, stairDockedPose.rotation, k));
@@ -164,10 +203,11 @@ namespace TaoistMagicAcademy.Intro
 
             _stairMoving = false;
             _stairDocked = true;
+            DockProgress = 1f;
 
             if (classroomDoorGlowGuide != null) classroomDoorGlowGuide.SetActive(true);
             if (sfxSource != null && sfxQuestUnlock != null) sfxSource.PlayOneShot(sfxQuestUnlock);
-            reportCard?.ShowQuestScrollBrief(3.5f);
+            if (!Guided) reportCard?.ShowQuestScrollBrief(3.5f);
         }
 
         private void UpdatePortraitVisitCycle()

@@ -52,6 +52,7 @@ namespace TaoistMagicAcademy.Core
     /// 3. 超时自动推进 (ScheduleAutoAdvance)
     /// 同时对接 PoseRecorder / PoseReplayer，保证离线 4K 重渲染与实拍完全一致。
     /// </summary>
+    [DefaultExecutionOrder(-100)]
     public class ShotTriggerBus : MonoBehaviour
     {
         [Header("可选：蓝牙脚踏 / 翻页笔 / 键盘映射（新版 Input System）")]
@@ -105,6 +106,8 @@ namespace TaoistMagicAcademy.Core
         private readonly Dictionary<ShotAction, float> _lastTriggerTimes = new Dictionary<ShotAction, float>();
         private readonly Dictionary<ShotAction, Coroutine> _autoAdvanceTimers = new Dictionary<ShotAction, Coroutine>();
 
+        private void Awake() => StoryFlow.Attach(this);
+
         private void Update()
         {
             if (IsReplayMode || !enableHardwareKeyFallback) return;
@@ -139,6 +142,11 @@ namespace TaoistMagicAcademy.Core
         {
             if (IsReplayMode) return;
             Dispatch(action, "Gesture", false);
+        }
+
+        public void TriggerFromPanel(ShotAction action)
+        {
+            if (!IsReplayMode) Dispatch(action, "Panel", false);
         }
 
         public void TriggerFromReplay(ShotAction action)

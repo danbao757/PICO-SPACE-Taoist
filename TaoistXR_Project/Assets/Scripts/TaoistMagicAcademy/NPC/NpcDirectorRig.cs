@@ -50,12 +50,13 @@ namespace TaoistMagicAcademy.NPC
         {
             if (disableLookAt) _lookAtEnabled = false;
 
-            if (!string.IsNullOrEmpty(animatorTrigger) && _animator != null)
+            if (!string.IsNullOrEmpty(animatorTrigger) && _animator != null &&
+                _animator.isActiveAndEnabled && _animator.runtimeAnimatorController != null)
             {
                 _animator.SetTrigger(animatorTrigger);
             }
 
-            if (sfxClip != null && _audioSource != null)
+            if (sfxClip != null && _audioSource != null && _audioSource.isActiveAndEnabled)
             {
                 _audioSource.PlayOneShot(sfxClip);
             }

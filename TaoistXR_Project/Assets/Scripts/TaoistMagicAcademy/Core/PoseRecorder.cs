@@ -18,6 +18,8 @@ namespace TaoistMagicAcademy.Core
         public Quaternion rightPalmRot;
         public Vector3 rightIndexTipPos;
         public bool rightSwordFinger;
+        public bool rightPinching;
+        public bool leftPinching;
         public bool leftTracked;
         public Vector3 leftPalmPos;
         public Quaternion leftPalmRot;
@@ -133,6 +135,8 @@ namespace TaoistMagicAcademy.Core
                 sample.rightPalmRot = handDetector.RightPalmPose.rotation;
                 sample.rightIndexTipPos = handDetector.RightIndexTipPose.position;
                 sample.rightSwordFinger = handDetector.IsRightSwordFinger;
+                sample.rightPinching = handDetector.IsRightPinching;
+                sample.leftPinching = handDetector.IsLeftPinching;
 
                 sample.leftTracked = handDetector.IsLeftHandTracked;
                 sample.leftPalmPos = handDetector.LeftPalmPose.position;

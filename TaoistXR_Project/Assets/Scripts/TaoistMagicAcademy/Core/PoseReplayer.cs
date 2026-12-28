@@ -118,7 +118,8 @@ namespace TaoistMagicAcademy.Core
                     a.rightSwordFinger,
                     a.leftTracked,
                     new Pose(Vector3.Lerp(a.leftPalmPos, b.leftPalmPos, alpha), Quaternion.Slerp(a.leftPalmRot, b.leftPalmRot, alpha)),
-                    new Pose(Vector3.Lerp(a.leftIndexTipPos, b.leftIndexTipPos, alpha), Quaternion.Slerp(a.leftPalmRot, b.leftPalmRot, alpha)));
+                    new Pose(Vector3.Lerp(a.leftIndexTipPos, b.leftIndexTipPos, alpha), Quaternion.Slerp(a.leftPalmRot, b.leftPalmRot, alpha)),
+                    a.rightPinching, a.leftPinching);
             }
 
             // 2. 按精确时间戳重放全部法术与关卡事件

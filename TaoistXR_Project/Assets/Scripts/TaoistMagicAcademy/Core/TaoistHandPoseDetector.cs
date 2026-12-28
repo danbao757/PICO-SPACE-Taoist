@@ -12,6 +12,7 @@ namespace TaoistMagicAcademy.Core
     ///   双掌向外画弧（八卦反弹盾）、双手摊平（召唤本命飞剑）、头显蹲起与左右侧倾基线
     /// - 所有离散招式统一派发至 ShotTriggerBus，并支持 PoseReplayer 离线回放覆盖
     /// </summary>
+    [DefaultExecutionOrder(-70)]
     public class TaoistHandPoseDetector : MonoBehaviour
     {
         [Header("核心引用")]
@@ -27,6 +28,9 @@ namespace TaoistMagicAcademy.Core
         [SerializeField] private float pointSmoothSpeed = 18f;
         [Tooltip("Unity XR Hands 默认 Palm 的 -Y 指向掌心朝向；若特定运行时相反，勾选此项翻转")]
         [SerializeField] private bool invertPalmNormal = false;
+
+        [Header("仅挂画、召剑与古书归位")]
+        [SerializeField] internal SpellThresholds spellThresholds = new SpellThresholds();
 
         [Header("v2 视野内举剑指 & 起始推掌/下劈")]
         [SerializeField] private float foreheadHeightOffsetY = -0.04f;
@@ -64,7 +68,16 @@ namespace TaoistMagicAcademy.Core
         public bool IsLeftPinching { get; private set; }
         public bool IsRightPinching { get; private set; }
         public bool IsRightSwordFinger { get; private set; }
+        // The paper checks the path itself. A briefly occluded ring or little finger
+        // must not cancel an otherwise continuous stroke.
+        internal bool IsThunderBrush { get; private set; }
+        // Long pose hysteresis is useful for casting, but would join two separate strokes.
+        internal bool IsDrawingWithRightHand => IsRightHandTracked && IsRightSwordFinger &&
+            !IsRightPinching && (IsReplayOverride || Time.time-_lastRawSwordFingerTime<=.045f);
         public bool IsRightPointingUp { get; private set; }
+        public bool BothPalmsOutward { get; private set; }
+        private float _swordStartTime = -10f;
+        private float _swordStartHeight;
 
         public Pose LeftPalmPose { get; private set; }
         public Pose RightPalmPose { get; private set; }
@@ -80,8 +93,15 @@ namespace TaoistMagicAcademy.Core
         /// <summary>相对站立基线的头显横向偏移（米，右倾为正，左倾为负）</summary>
         public float HeadLateralLean { get; private set; }
 
+        internal readonly HandSample Left = new HandSample();
+        internal readonly HandSample Right = new HandSample();
+        public Vector3 LeftPinchPoint { get; private set; }
+        public Vector3 RightPinchPoint { get; private set; }
+        public Vector3 LeftPalmNormal => GetPalmFaceNormal(LeftPalmPose);
+        public Vector3 RightPalmNormal => GetPalmFaceNormal(RightPalmPose);
+
         private XRHandSubsystem _handSubsystem;
-        private Vector3 _prevRightPalmPos;
+        private Vector3 _prevLocalPalm;
         private float _prevForwardSpeed;
         private bool _hasPrevRightPalm;
         private float _lastPalmPushTime = -10f;
@@ -92,7 +112,6 @@ namespace TaoistMagicAcademy.Core
         private float _lastSquatTime = -10f;
 
         private bool _wasPointingUp;
-        private bool _downwardOnsetDetected;
         private float _lastRawSwordFingerTime = -10f;
         private bool _hasSmoothedRightPoint;
 
@@ -114,12 +133,14 @@ namespace TaoistMagicAcademy.Core
 
         private void OnDisable()
         {
+            ResetTrackingFlags();
             _isQuittingOrDisabled = true;
             _handSubsystem = null;
         }
 
         private void OnApplicationQuit()
         {
+            ResetTrackingFlags();
             _isQuittingOrDisabled = true;
             _handSubsystem = null;
         }
@@ -132,6 +153,15 @@ namespace TaoistMagicAcademy.Core
             }
             TryBindHandSubsystem();
             RecalibrateHeadBaseline();
+        }
+
+        // Discard the movement that produced the summon before listening for a new push.
+        internal void ResetSummonInput()
+        {
+            _swordStartTime = -10f;
+            _hasPrevRightPalm = false;
+            _prevForwardSpeed = 0f;
+            _lastPalmPushTime = -10f;
         }
 
         public void RecalibrateHeadBaseline()
@@ -147,42 +177,94 @@ namespace TaoistMagicAcademy.Core
 
         private void Update()
         {
-            if (_isQuittingOrDisabled || IsReplayOverride) return;
-
+            if (_isQuittingOrDisabled) return;
             UpdateHeadPostureMetrics();
-
-            if (_handSubsystem == null || !_handSubsystem.running)
-            {
-                TryBindHandSubsystem();
-                if (_handSubsystem == null || !_handSubsystem.running) return;
-            }
+            if (IsReplayOverride) return;
 
             try
             {
-                _handSubsystem.TryUpdateHands(XRHandSubsystem.UpdateType.Dynamic);
-                ProcessLeftHand(_handSubsystem.leftHand);
-                ProcessRightHand(_handSubsystem.rightHand);
-                ProcessTwoHandGestures();
+                if (_handSubsystem == null || !_handSubsystem.running) TryBindHandSubsystem();
+                if (_handSubsystem == null || !_handSubsystem.running)
+                {
+                    Left.Missing();
+                    Right.Missing();
+                }
+                else
+                {
+                    // In device mode the camera offset can be 1.6m above the origin.
+                    // XR Hands and the tracked camera share this same parent space.
+                    var space = new HandSample.Space(headCamera && headCamera.parent ? headCamera.parent : xrOriginTransform);
+                    var flags = _handSubsystem.updateSuccessFlags;
+                    Left.Read(_handSubsystem.leftHand, space,
+                        (flags & XRHandSubsystem.UpdateSuccessFlags.LeftHandJoints) != 0, pinchDistanceThreshold);
+                    Right.Read(_handSubsystem.rightHand, space,
+                        (flags & XRHandSubsystem.UpdateSuccessFlags.RightHandJoints) != 0, pinchDistanceThreshold);
+                }
+                EvaluateHands();
             }
-            catch (ObjectDisposedException)
-            {
-                _handSubsystem = null;
-                ResetTrackingFlags();
-            }
-            catch (ArgumentNullException)
+            catch (Exception e) when (e is ObjectDisposedException || e is ArgumentNullException)
             {
                 _handSubsystem = null;
                 ResetTrackingFlags();
             }
         }
 
+        private void EvaluateHands()
+        {
+            IsLeftHandTracked = Left.Tracked;
+            IsLeftPinching = Left.Pinching;
+            if (IsLeftHandTracked)
+            {
+                LeftPalmPose = Left[XRHandJointID.Palm];
+                LeftIndexTipPose = Left[XRHandJointID.IndexTip];
+                LeftPinchPoint = Left.Contact;
+            }
+            ProcessRightHand(Right);
+            if (Left.Fresh && Right.Fresh) ProcessTwoHandGestures();
+            else if (!IsRightHandTracked || !IsLeftHandTracked)
+            {
+                BothPalmsOutward = false;
+                _swordStartTime = -10f;
+                _baguaTrackingArc = false;
+                _baguaSteadyTimer = 0;
+            }
+        }
+
+#if UNITY_EDITOR
+        public static Pose PreviewPalm(Vector3 target, Quaternion rotation, bool right, bool pinch = false, bool brush = false)
+            => HandSample.PreviewPalm(target, rotation, right, pinch, brush);
+
+        public void PreviewHands(Pose rightPalm, Pose leftPalm, bool rightPinch = false, bool leftPinch = false,
+            bool brush = false, bool rightTracked = true, bool leftTracked = true, Transform trackingSpace = null)
+        {
+            IsReplayOverride = true;
+            var space = new HandSample.Space(trackingSpace);
+            Left.Preview(space.ToWorld(leftPalm), false, leftPinch, false, leftTracked, pinchDistanceThreshold);
+            Right.Preview(space.ToWorld(rightPalm), true, rightPinch, brush, rightTracked, pinchDistanceThreshold);
+            EvaluateHands();
+        }
+
+        public void PreviewTrackingGap(float seconds)
+        {
+            Left.Missing(false, seconds);
+            Right.Missing(false, seconds);
+            EvaluateHands();
+        }
+#endif
+
         private void ResetTrackingFlags()
         {
+            Left.Missing(true);
+            Right.Missing(true);
+            IsRightPointingUp = _wasPointingUp = false;
+            BothPalmsOutward = false;
+            _swordStartTime = -10f;
             IsLeftHandTracked = false;
             IsLeftPinching = false;
             IsRightHandTracked = false;
             IsRightPinching = false;
             IsRightSwordFinger = false;
+            IsThunderBrush = false;
             _hasPrevRightPalm = false;
             _hasSmoothedRightPoint = false;
             _baguaTrackingArc = false;
@@ -191,12 +273,25 @@ namespace TaoistMagicAcademy.Core
 
         public void ApplyReplayHandState(
             bool rightTracked, Pose rightPalm, Pose rightIndexTip, bool rightSwordFinger,
-            bool leftTracked, Pose leftPalm, Pose leftIndexTip)
+            bool leftTracked, Pose leftPalm, Pose leftIndexTip,
+            bool rightPinching = false, bool leftPinching = false)
         {
+            // Legacy recordings store only one fingertip. Use it as the recorded grip point.
+            LeftPinchPoint = leftIndexTip.position;
+            RightPinchPoint = rightIndexTip.position;
+#if UNITY_EDITOR
+            Right.Preview(PreviewPalm(RightPinchPoint, rightPalm.rotation, true, rightPinching, rightSwordFinger),
+                true, rightPinching, rightSwordFinger, rightTracked, pinchDistanceThreshold);
+            Left.Preview(PreviewPalm(LeftPinchPoint, leftPalm.rotation, false, leftPinching),
+                false, leftPinching, false, leftTracked, pinchDistanceThreshold);
+#endif
+            IsLeftPinching = leftTracked && leftPinching;
+            IsRightPinching = rightTracked && rightPinching;
             IsRightHandTracked = rightTracked;
             RightPalmPose = rightPalm;
             RightIndexTipPose = rightIndexTip;
             IsRightSwordFinger = rightSwordFinger;
+            IsThunderBrush = rightTracked && rightSwordFinger;
             SmoothedRightIndexTipPos = rightIndexTip.position;
             SmoothedRightPointDir = rightPalm.rotation * Vector3.forward;
 
@@ -252,6 +347,10 @@ namespace TaoistMagicAcademy.Core
             HeadHeightDelta = headCamera.localPosition.y - _baselineHeadLocalY;
             HeadLateralLean = headCamera.localPosition.x - _baselineHeadLocalX;
 
+            // The guided landing samples the head only during its own prompt.
+            // Earlier movements must not consume its cooldown or trigger it twice.
+            if (StoryFlow.Active && StoryFlow.Active.Chapter == 0) return;
+
             // 蹲起单次触发（先下蹲过阈值，起身回到阈值上方触发一次 SquatStairAlign）
             if (!_isCurrentlySquatting && HeadHeightDelta <= squatTriggerDepth)
             {
@@ -268,55 +367,35 @@ namespace TaoistMagicAcademy.Core
             }
         }
 
-        private void ProcessLeftHand(XRHand hand)
+        private void ProcessRightHand(HandSample hand)
         {
-            IsLeftHandTracked = hand.isTracked;
-            if (!IsLeftHandTracked)
+            IsRightHandTracked = hand.Tracked;
+            IsRightPinching = hand.Pinching;
+            if (!hand.Continuous)
             {
-                IsLeftPinching = false;
-                return;
+                // Never infer a slash, lift or thrust from the distance across an occlusion.
+                _hasPrevRightPalm = _hasSmoothedRightPoint = false;
+                _prevForwardSpeed = 0;
             }
-
-            if (TryGetWorldPose(hand, XRHandJointID.Palm, out Pose palm)) LeftPalmPose = palm;
-            if (TryGetWorldPose(hand, XRHandJointID.IndexTip, out Pose indexTip)) LeftIndexTipPose = indexTip;
-
-            IsLeftPinching = TryGetWorldPose(hand, XRHandJointID.ThumbTip, out Pose thumbTip) &&
-                             Vector3.Distance(thumbTip.position, LeftIndexTipPose.position) < pinchDistanceThreshold;
-        }
-
-        private void ProcessRightHand(XRHand hand)
-        {
-            bool trackedNow = hand.isTracked;
-
-            // 追踪丢失宽限：刚举完剑指并出现向下起势后丢帧，自动补判下劈引雷
-            if (!trackedNow)
+            if (!hand.Fresh)
             {
-                if (IsRightHandTracked && _downwardOnsetDetected &&
-                    Time.time - _lastPointUpTime <= trackingLossGraceSeconds)
+                IsThunderBrush = false;
+                if (!hand.Tracked)
                 {
-                    triggerBus?.TriggerFromGesture(ShotAction.ThunderSlash);
-                    _downwardOnsetDetected = false;
+                    IsRightSwordFinger = false;
+                    _lastPointUpTime = _lastRawSwordFingerTime = -10f;
+                    SetPointingUpState(false);
                 }
-
-                IsRightHandTracked = false;
-                IsRightPinching = false;
-                IsRightSwordFinger = false;
-                SetPointingUpState(false);
-                _hasPrevRightPalm = false;
-                _hasSmoothedRightPoint = false;
                 return;
             }
-
-            IsRightHandTracked = true;
-
-            if (!TryGetWorldPose(hand, XRHandJointID.Palm, out Pose palmPose)) return;
+            Pose palmPose = hand[XRHandJointID.Palm];
             RightPalmPose = palmPose;
-
-            if (TryGetWorldPose(hand, XRHandJointID.IndexTip, out Pose indexTip)) RightIndexTipPose = indexTip;
+            RightIndexTipPose = hand[XRHandJointID.IndexTip];
+            RightPinchPoint = hand.Contact;
 
             // 指数平滑右手食指尖位置与指敌方向（消除裸手高频微抖）
             Vector3 rawPointDir = palmPose.rotation * Vector3.forward;
-            if (TryGetWorldPose(hand, XRHandJointID.IndexProximal, out Pose indexProx))
+            if (hand.TryPose(XRHandJointID.IndexProximal, out Pose indexProx))
             {
                 Vector3 delta = RightIndexTipPose.position - indexProx.position;
                 if (delta.sqrMagnitude > 0.0001f) rawPointDir = delta.normalized;
@@ -335,15 +414,15 @@ namespace TaoistMagicAcademy.Core
                 SmoothedRightPointDir = Vector3.Slerp(SmoothedRightPointDir, rawPointDir.normalized, smoothT).normalized;
             }
 
-            // 1. 捏合
-            IsRightPinching = TryGetWorldPose(hand, XRHandJointID.ThumbTip, out Pose thumbTip) &&
-                              Vector3.Distance(thumbTip.position, RightIndexTipPose.position) < pinchDistanceThreshold;
-
             // 2. 剑指/指敌（宽容判定：食指伸直 + 无名指与小指弯曲，中指微弯不误判失败 + 0.18s 释放防抖滞回）
             bool indexExt = IsFingerExtended(hand, XRHandJointID.IndexProximal, XRHandJointID.IndexTip, palmPose);
             bool ringCurl = IsFingerCurled(hand, XRHandJointID.RingProximal, XRHandJointID.RingTip, palmPose);
             bool littleCurl = IsFingerCurled(hand, XRHandJointID.LittleProximal, XRHandJointID.LittleTip, palmPose);
-            bool rawSwordFinger = indexExt && ringCurl && littleCurl;
+            bool middleExt = IsFingerExtended(hand, XRHandJointID.MiddleProximal, XRHandJointID.MiddleTip, palmPose);
+            bool paired = hand.TryPose(XRHandJointID.MiddleTip, out Pose middleTip) &&
+                          Vector3.Distance(middleTip.position, RightIndexTipPose.position) < 0.045f;
+            bool rawSwordFinger = indexExt && middleExt && paired && ringCurl && littleCurl;
+            IsThunderBrush = indexExt && (middleExt || paired);
 
             if (rawSwordFinger)
             {
@@ -370,10 +449,14 @@ namespace TaoistMagicAcademy.Core
             }
             SetPointingUpState(pointingUpNow);
 
-            // 4. 速度与加速度检测
+            // Measure the physical stroke in tracking space. The moving flight rig
+            // must not generate another boost while the user's hand is stationary.
+            Vector3 localPalm = xrOriginTransform != null
+                ? xrOriginTransform.InverseTransformPoint(palmPose.position) : palmPose.position;
             if (_hasPrevRightPalm && Time.deltaTime > 0.0001f && headCamera != null)
             {
-                Vector3 velocity = (palmPose.position - _prevRightPalmPos) / Time.deltaTime;
+                Vector3 velocity = (localPalm - _prevLocalPalm) / Time.deltaTime;
+                if (xrOriginTransform != null) velocity = xrOriginTransform.TransformDirection(velocity);
                 float forwardSpeed = Vector3.Dot(velocity, headCamera.forward);
                 float forwardAccel = (forwardSpeed - _prevForwardSpeed) / Time.deltaTime;
                 float upwardSpeed = velocity.y;
@@ -413,25 +496,16 @@ namespace TaoistMagicAcademy.Core
                 }
 
                 // 4d. 起始下劈引雷
-                if (Time.time - _lastPointUpTime <= trackingLossGraceSeconds)
+                if (Time.time - _lastPointUpTime <= trackingLossGraceSeconds && downwardSpeed >= slashDownOnsetSpeed)
                 {
-                    if (downwardSpeed > 0.45f) _downwardOnsetDetected = true;
-                    if (downwardSpeed >= slashDownOnsetSpeed)
-                    {
-                        _downwardOnsetDetected = false;
-                        _lastPointUpTime = -10f;
-                        triggerBus?.TriggerFromGesture(ShotAction.ThunderSlash);
-                    }
-                }
-                else
-                {
-                    _downwardOnsetDetected = false;
+                    _lastPointUpTime = -10f;
+                    triggerBus?.TriggerFromGesture(ShotAction.ThunderSlash);
                 }
 
                 _prevForwardSpeed = forwardSpeed;
             }
 
-            _prevRightPalmPos = palmPose.position;
+            _prevLocalPalm = localPalm;
             _hasPrevRightPalm = true;
         }
 
@@ -439,6 +513,8 @@ namespace TaoistMagicAcademy.Core
         {
             if (!IsLeftHandTracked || !IsRightHandTracked || headCamera == null)
             {
+                BothPalmsOutward = false;
+                _swordStartTime = -10f;
                 _baguaTrackingArc = false;
                 _baguaSteadyTimer = 0f;
                 return;
@@ -454,10 +530,24 @@ namespace TaoistMagicAcademy.Core
                 Mathf.Abs(LeftPalmPose.position.y - (headCamera.position.y - 0.25f)) < 0.35f &&
                 Mathf.Abs(RightPalmPose.position.y - (headCamera.position.y - 0.25f)) < 0.35f;
 
-            if (handsAtChestBand && handSpan >= summonSwordHandSpan &&
-                !IsLeftPinching && !IsRightPinching &&
-                Time.time - _lastSummonSwordTime >= summonSwordCooldown)
+            Vector3 right = Vector3.Cross(Vector3.up, forwardFlat);
+            float leftX = Vector3.Dot(LeftPalmPose.position - headCamera.position, right);
+            float rightX = Vector3.Dot(RightPalmPose.position - headCamera.position, right);
+            float height = (LeftPalmPose.position.y + RightPalmPose.position.y) * 0.5f - headCamera.position.y;
+            bool down = handsAtChestBand && !IsLeftPinching && !IsRightPinching &&
+                        -leftNormal.y >= 0.35f && -rightNormal.y >= 0.35f;
+            if (!down) _swordStartTime = -10f;
+            else if (handSpan < 0.27f && Mathf.Abs(leftX + rightX) < 0.35f)
             {
+                if (Time.time - _swordStartTime > 1.8f) _swordStartHeight = height;
+                _swordStartHeight = Mathf.Max(height, _swordStartHeight);
+                _swordStartTime = Time.time;
+            }
+            else if (Time.time - _swordStartTime <= 1.8f && height <= _swordStartHeight - 0.025f &&
+                     leftX < -0.16f && rightX > 0.16f && rightX - leftX >= Mathf.Min(0.50f, summonSwordHandSpan) &&
+                     Time.time - _lastSummonSwordTime >= summonSwordCooldown)
+            {
+                _swordStartTime = -10f;
                 _lastSummonSwordTime = Time.time;
                 triggerBus?.TriggerFromGesture(ShotAction.SummonFlyingSword);
             }
@@ -467,6 +557,9 @@ namespace TaoistMagicAcademy.Core
                 Vector3.Dot(leftNormal, forwardFlat) >= baguaPalmOutwardDot &&
                 Vector3.Dot(rightNormal, forwardFlat) >= baguaPalmOutwardDot &&
                 !IsLeftPinching && !IsRightPinching;
+            BothPalmsOutward = bothPalmsOutward;
+            // The story duel recognizes a complete two-handed arc, not a static pose.
+            if (StoryFlow.Active != null && StoryFlow.Active.Chapter == 2) return;
 
             bool bothHandsInFrontOfChest =
                 handsAtChestBand &&
@@ -545,59 +638,24 @@ namespace TaoistMagicAcademy.Core
             _wasPointingUp = active;
         }
 
-        private bool IsFingerExtended(XRHand hand, XRHandJointID proximalId, XRHandJointID tipId, Pose palmPose)
+        private bool IsFingerExtended(HandSample hand, XRHandJointID proximalId, XRHandJointID tipId, Pose palmPose)
         {
-            if (!TryGetWorldPose(hand, proximalId, out Pose prox) ||
-                !TryGetWorldPose(hand, tipId, out Pose tip)) return false;
+            if (!hand.TryPose(proximalId, out Pose prox) ||
+                !hand.TryPose(tipId, out Pose tip)) return false;
 
             Vector3 fingerDir = (tip.position - prox.position).normalized;
             Vector3 handForward = palmPose.rotation * Vector3.forward;
             return Vector3.Dot(fingerDir, handForward) >= fingerExtendedDotThreshold;
         }
 
-        private bool IsFingerCurled(XRHand hand, XRHandJointID proximalId, XRHandJointID tipId, Pose palmPose)
+        private bool IsFingerCurled(HandSample hand, XRHandJointID proximalId, XRHandJointID tipId, Pose palmPose)
         {
-            if (!TryGetWorldPose(hand, proximalId, out Pose prox) ||
-                !TryGetWorldPose(hand, tipId, out Pose tip)) return false;
+            if (!hand.TryPose(proximalId, out Pose prox) ||
+                !hand.TryPose(tipId, out Pose tip)) return false;
 
             Vector3 fingerDir = (tip.position - prox.position).normalized;
             Vector3 handForward = palmPose.rotation * Vector3.forward;
             return Vector3.Dot(fingerDir, handForward) <= fingerCurledDotThreshold;
-        }
-
-        private bool TryGetWorldPose(XRHand hand, XRHandJointID id, out Pose worldPose)
-        {
-            if (_isQuittingOrDisabled || !hand.isTracked)
-            {
-                worldPose = Pose.identity;
-                return false;
-            }
-
-            try
-            {
-                var joint = hand.GetJoint(id);
-                if (joint.trackingState == XRHandJointTrackingState.None || !joint.TryGetPose(out Pose localPose))
-                {
-                    worldPose = Pose.identity;
-                    return false;
-                }
-
-                if (xrOriginTransform != null)
-                {
-                    worldPose = localPose.GetTransformedBy(new Pose(xrOriginTransform.position, xrOriginTransform.rotation));
-                }
-                else
-                {
-                    worldPose = localPose;
-                }
-                return true;
-            }
-            catch (ObjectDisposedException)
-            {
-                _handSubsystem = null;
-                worldPose = Pose.identity;
-                return false;
-            }
         }
     }
 }

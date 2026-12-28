@@ -13,9 +13,9 @@ MonoBehaviour:
   m_Name: PICOProjectSetting
   m_EditorClassIdentifier: ByteDance.PICO.XR::ByteDance.PICO.OpenXR.PXR_OpenXRProjectSetting
   useContentProtect: 0
-  isEyeTracking: 0
+  isEyeTracking: 1
   MRSafeguard: 0
-  isHandTracking: 0
+  isHandTracking: 1
   isEyeTrackingCalibration: 0
   highFrequencyHand: 0
   displayFrequency: 0

@@ -72,6 +72,10 @@ namespace TaoistMagicAcademy.Intro
         private void Start()
         {
             if (headCamera == null && Camera.main != null) headCamera = Camera.main.transform;
+            sfxSource = StoryAudio.EnsureSfxSource(this, sfxSource);
+            if (sfxOwlWingFlap == null) sfxOwlWingFlap = StoryAudio.LoadSfx("Sfx_OwlWingFlap");
+            if (sfxLetterBurn == null) sfxLetterBurn = StoryAudio.LoadSfx("Sfx_LetterBurn");
+            if (sfxPortalWhoosh == null) sfxPortalWhoosh = StoryAudio.LoadSfx("Sfx_PortalWhoosh");
             ResetIntro();
         }
 

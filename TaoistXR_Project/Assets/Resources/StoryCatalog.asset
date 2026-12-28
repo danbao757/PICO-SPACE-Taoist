@@ -1,0 +1,95 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4cccbf41e99546fbb1f34b33b4cd5f67, type: 3}
+  m_Name: StoryCatalog
+  m_EditorClassIdentifier:
+  shots:
+  - id: DragonOpening
+    clip: {fileID: 32900000, guid: f5d623d056c2525785b8df1d5cb7036e, type: 3}
+    tail: {fileID: 0}
+  - id: HallArrival
+    clip: {fileID: 32900000, guid: 5706028fd6955af49aea04ea10cd921d, type: 3}
+    tail: {fileID: 2800000, guid: fd8b58041e5550159e4e9b3d1ee7e2da, type: 3}
+    poster: {fileID: 2800000, guid: 17ce751a7fef52689a134b8c7e55c36c, type: 3}
+  - id: LadyIdle
+    clip: {fileID: 32900000, guid: c01f0bc83ef252a790319fafee98003e, type: 3}
+    tail: {fileID: 0}
+    poster: {fileID: 2800000, guid: 92a624e0a90c5c08bf54a66c5ddff68f, type: 3}
+  - id: LadyApprove
+    clip: {fileID: 32900000, guid: b10c65122d6156308a145a35d88b6e59, type: 3}
+    tail: {fileID: 0}
+  - id: ElizabethHint
+    clip: {fileID: 32900000, guid: 119404d1affc5456a5ae3f6a3c9e17b0, type: 3}
+    tail: {fileID: 0}
+    poster: {fileID: 2800000, guid: cbb30a97167f50648354085a0dc934b3, type: 3}
+  - id: CountSleep
+    clip: {fileID: 32900000, guid: 83d88eef4e8a5718a8e08d9d07c02365, type: 3}
+    tail: {fileID: 0}
+    poster: {fileID: 2800000, guid: f751dac2184e526c9c57254c66e681af, type: 3}
+  - id: ElizabethThanks
+    clip: {fileID: 32900000, guid: 7c619c89e75c5dc38f0b847c51908265, type: 3}
+    tail: {fileID: 0}
+  - id: LadyReport
+    clip: {fileID: 32900000, guid: d10a961b8e2a5bc68b5d1e86877d60d1, type: 3}
+    tail: {fileID: 0}
+  - id: C01_C02
+    clip: {fileID: 32900000, guid: ff73520c9acd533c9c493f69fed6408f, type: 3}
+    tail: {fileID: 2800000, guid: 694d71f301eb5aebb8c5b5fbc214fc56, type: 3}
+    poster: {fileID: 2800000, guid: 837210f11f5c57fcb927d4582adae04b, type: 3}
+  - id: C03
+    clip: {fileID: 32900000, guid: 917068bbeab05d98a5d61d4f41d698c6, type: 3}
+    tail: {fileID: 2800000, guid: ecfbfa7c49745061abb378f8ac63ba1f, type: 3}
+  - id: C04_C07
+    clip: {fileID: 32900000, guid: 5fef42ca1c905a02affd8d45044b8eb6, type: 3}
+    tail: {fileID: 2800000, guid: 329bc30ad3a6524d886f0ba690d82fbe, type: 3}
+  - id: C09_C11
+    clip: {fileID: 32900000, guid: 8f496dbbf11352459c13d0f209cdb1ad, type: 3}
+    tail: {fileID: 2800000, guid: c62b2a62542651399c75b87c41e06e61, type: 3}
+  - id: E01_E02
+    clip: {fileID: 32900000, guid: 88e94159787e5a7190b978e0340b8c95, type: 3}
+    tail: {fileID: 2800000, guid: eab8db2e39e75288bdda330afefe614a, type: 3}
+  - id: E06_E08
+    clip: {fileID: 32900000, guid: 24193584776e57e4a77cf4511fb8cab9, type: 3}
+    tail: {fileID: 2800000, guid: 22625a2b11f254abbabb01125807ea0e, type: 3}
+    poster: {fileID: 2800000, guid: 55183c8ae9e65db4a6d004bf027244c5, type: 3}
+  - id: E09_E10
+    clip: {fileID: 32900000, guid: 475ce163b7be5e39b86c5b8ceaab8504, type: 3}
+    tail: {fileID: 2800000, guid: 907370dae2195eb68930182830e8083f, type: 3}
+  - id: E11_E12
+    clip: {fileID: 32900000, guid: af738452d18b5c588690632f33fb53df, type: 3}
+    tail: {fileID: 2800000, guid: bb596e3287dc5808895141f557f044ca, type: 3}
+  - id: E12_Lap
+    clip: {fileID: 32900000, guid: bb684e5c9eb05372abbd3750a44ffdf3, type: 3}
+    tail: {fileID: 2800000, guid: bb596e3287dc5808895141f557f044ca, type: 3}
+  - id: E13_E15
+    clip: {fileID: 32900000, guid: e1281d1e151a5448b90622037bd053aa, type: 3}
+    tail: {fileID: 2800000, guid: c9ece9f88b3458f2801edafaadce28d6, type: 3}
+  - id: E16_E18
+    clip: {fileID: 32900000, guid: 83f473f5148b58ed9dd1480b2c075b4f, type: 3}
+    tail: {fileID: 2800000, guid: f33c9d79d69652e2b38bce046ac1dca1, type: 3}
+  - id: E19_E21
+    clip: {fileID: 32900000, guid: 499918acf3385b959e13be3cfb835f95, type: 3}
+    tail: {fileID: 2800000, guid: aae474cf34f15ccc9cc5f6026d6151bd, type: 3}
+  - id: F01_F03
+    clip: {fileID: 32900000, guid: 46e276ccd7615a6eb87fc3857b9c3c3e, type: 3}
+    tail: {fileID: 2800000, guid: 2d85a3a6c3b7566dad30e0ca79b97e65, type: 3}
+    poster: {fileID: 2800000, guid: 7766b40252825fe6b46eba706d2e24c6, type: 3}
+  - id: F04
+    clip: {fileID: 32900000, guid: 1eab871377e15823b83d5d2eef53aa59, type: 3}
+    tail: {fileID: 2800000, guid: 88f1353a841252c1964593ebf22b9022, type: 3}
+  reportCards:
+  - {fileID: 2800000, guid: 35a45544b81fe0f42a43b7d8dff04049, type: 3}
+  - {fileID: 2800000, guid: debcc9f5412c11948a10b8e2a01c5fab, type: 3}
+  - {fileID: 2800000, guid: b1704b8730aafbc44bcba3b4fab88a88, type: 3}
+  - {fileID: 2800000, guid: 5614ab278562b6d44b8189c5ebb9346f, type: 3}
+  unlit: {fileID: 2100000, guid: 3ae46098f05a5e84a81d935892500409, type: 2}
+  transition: {fileID: 4800000, guid: d1cf58f7f79c463ebfe9f9e136e4982a, type: 3}
